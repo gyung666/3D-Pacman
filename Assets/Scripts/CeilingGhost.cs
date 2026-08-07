@@ -1,0 +1,132 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+// Patrols along the ceiling grid. Once it gets a clear line of sight to the player within range,
+// it drops straight down onto them and turns into a normal ground-chasing Ghost.
+public class CeilingGhost : MonoBehaviour
+{
+    public float patrolSpeed = 3f;
+    public float dropDuration = 0.5f;
+    public float ceilingClearance = 0.6f;
+    public float groundHeight = 1f;
+    // Public (and so serialized) on purpose: this used to be a private field set only via Init() at
+    // spawn time, which meant it silently reset to 0 (dropping the ghost to the floor) whenever Play
+    // mode reused an already-generated maze from the scene instead of spawning it fresh.
+    public float wallHeight = 3.5f;
+
+    public Renderer bodyRenderer;
+    public Color color = new Color(0.35f, 0.05f, 0.55f);
+
+    enum Phase { Patrol, Dropping, Done }
+    Phase phase = Phase.Patrol;
+
+    static readonly Vector2Int[] Dirs = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
+
+    Vector2Int currentCell;
+    Vector2Int moveDir;
+    Vector3 targetWorldPos;
+    Transform player;
+    float dropTimer;
+    Vector3 dropStartPos;
+
+    float CeilingY => wallHeight - ceilingClearance;
+
+    public void Init(float ceilingHeight)
+    {
+        wallHeight = ceilingHeight;
+    }
+
+    void Start()
+    {
+        currentCell = MazeGrid.WorldToCell(transform.position);
+        targetWorldPos = transform.position;
+
+        AcquirePlayerIfNeeded();
+        PickWanderDirection();
+    }
+
+    void AcquirePlayerIfNeeded()
+    {
+        if (player != null) return;
+        GameObject p = GameObject.FindGameObjectWithTag("Player");
+        if (p != null) player = p.transform;
+    }
+
+    void Update()
+    {
+        if (GameManager.Instance == null || GameManager.Instance.State != GameManager.GameState.Playing)
+            return;
+        if (phase == Phase.Done) return;
+        AcquirePlayerIfNeeded();
+        if (player == null) return;
+
+        if (phase == Phase.Patrol)
+        {
+            float berserk = 1f + GameManager.Instance.PelletProgress * 0.6f;
+            transform.position = Vector3.MoveTowards(transform.position, targetWorldPos, patrolSpeed * berserk * Time.deltaTime);
+            if (Vector3.Distance(transform.position, targetWorldPos) < 0.05f)
+            {
+                currentCell = MazeGrid.WorldToCell(targetWorldPos);
+                PickWanderDirection();
+            }
+
+            if (IsAlignedAbovePlayer())
+                StartDrop();
+        }
+        else if (phase == Phase.Dropping)
+        {
+            dropTimer += Time.deltaTime;
+            float t = Mathf.Clamp01(dropTimer / dropDuration);
+            Vector3 dropEndPos = new Vector3(player.position.x, groundHeight, player.position.z);
+            transform.position = Vector3.Lerp(dropStartPos, dropEndPos, t);
+            if (t >= 1f) LandAndBecomeGhost();
+        }
+    }
+
+    bool IsAlignedAbovePlayer()
+    {
+        // Cell-based rather than a raw distance check: a distance threshold missed players who
+        // hugged a wall away from the corridor centerline, the same issue the ground Ghost had.
+        // Being anywhere in the same overhead cell as the player counts as "found them".
+        return MazeGrid.WorldToCell(transform.position) == MazeGrid.WorldToCell(player.position);
+    }
+
+    void StartDrop()
+    {
+        phase = Phase.Dropping;
+        dropTimer = 0f;
+        dropStartPos = transform.position;
+    }
+
+    void LandAndBecomeGhost()
+    {
+        phase = Phase.Done;
+        LevelBuilder lb = FindObjectOfType<LevelBuilder>();
+        if (lb != null) lb.SpawnGroundGhostAt(transform.position, color);
+        Destroy(gameObject);
+    }
+
+    void PickWanderDirection()
+    {
+        List<Vector2Int> options = new List<Vector2Int>();
+        foreach (Vector2Int d in Dirs)
+        {
+            Vector2Int next = currentCell + d;
+            if (!MazeGrid.IsWalkable(next.x, next.y)) continue;
+            if (moveDir != Vector2Int.zero && d == -moveDir) continue;
+            options.Add(d);
+        }
+        if (options.Count == 0)
+        {
+            Vector2Int rev = -moveDir;
+            if (MazeGrid.IsWalkable(currentCell.x + rev.x, currentCell.y + rev.y))
+                options.Add(rev);
+        }
+        if (options.Count == 0) return;
+
+        moveDir = options[Random.Range(0, options.Count)];
+        Vector2Int targetCell = currentCell + moveDir;
+        Vector3 world = MazeGrid.CellToWorld(targetCell.x, targetCell.y);
+        targetWorldPos = new Vector3(world.x, CeilingY, world.z);
+    }
+}

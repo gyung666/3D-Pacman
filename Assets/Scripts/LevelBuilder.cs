@@ -1,0 +1,574 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+public class LevelBuilder : MonoBehaviour
+{
+    [Header("Maze size / difficulty")]
+    public int baseMazeRooms = 9;
+    public int roomsGrowthPerStage = 2;
+    public int maxMazeRooms = 17;
+    public float cellSize = 4f;
+    public float wallHeight = 3.5f;
+
+    public int baseGhostCount = 4;
+    public int maxGhostCount = 8;
+    public int powerPelletCount = 6;
+    public int staminaPelletCount = 5;
+    public int ceilingGhostCount = 1;
+    public int maxCeilingGhostCount = 3;
+
+    [Header("Prefabs (edit these directly for size/behavior)")]
+    public GameObject playerPrefab;
+    public GameObject ghostPrefab;
+    public GameObject ceilingGhostPrefab;
+
+    // The ghost prefab's capsule is a standard Unity primitive, whose local mesh half-height is
+    // always exactly 1 — multiplying by localScale.y gives the real half-height, so the ghost's
+    // feet land exactly on the floor instead of being sunk halfway into it.
+    float GhostRestY => ghostPrefab != null ? ghostPrefab.transform.localScale.y : 1.5f;
+
+    public Color[] ghostColors = new Color[]
+    {
+        new Color(1f, 0.2f, 0.2f),
+        new Color(1f, 0.5f, 0.8f),
+        new Color(0.2f, 1f, 1f),
+        new Color(1f, 0.6f, 0.1f),
+        new Color(0.6f, 0.2f, 1f),
+        new Color(0.2f, 1f, 0.4f),
+        new Color(1f, 1f, 0.3f),
+        new Color(0.9f, 0.4f, 0.4f),
+    };
+
+    [Header("Stage tracking")]
+    public int currentStage = 1;
+
+    Material wallMaterial;
+    Material floorMaterial;
+    Material ceilingMaterial;
+    Material pelletMaterial;
+    Material powerPelletMaterial;
+    Material staminaPelletMaterial;
+    bool materialsBuilt;
+
+    int width;
+    int depth;
+    bool[,] isWall;
+    Vector2Int playerSpawnCell;
+    List<Vector2Int> ghostSpawnCells;
+    List<Vector2Int> powerPelletCells;
+    List<Vector2Int> staminaPelletCells;
+    int pendingPelletCount;
+
+    GameObject floorObj;
+    GameObject ceilingObj;
+    GameObject wallsRoot;
+    GameObject pickupsRoot;
+    GameObject ghostsRoot;
+
+    void Awake()
+    {
+        EnsureGameManager();
+        // Always a fresh roll — maze shape, pellet placement, and every spawn position are
+        // randomized from scratch each time Play starts (this also wipes any layout left over
+        // from using "Generate Maze Now" in the Editor).
+        ClearStageObjects();
+        RemoveExistingPlayer();
+        BuildMaterials();
+        currentStage = 1;
+        BuildStage();
+        SpawnPlayer();
+
+        GameManager.Instance.totalPellets = pendingPelletCount;
+        GameManager.Instance.OnStageAdvance += HandleStageAdvance;
+    }
+
+    // Run this from the Inspector's component context menu (⋮ next to LevelBuilder, or right-click the
+    // header) to preview a stage-1 layout in the Editor WITHOUT pressing Play. Note that pressing Play
+    // always rerolls a brand new random maze anyway, so this is just for looking around.
+    [ContextMenu("Generate Maze Now")]
+    public void GenerateMazeInEditor()
+    {
+        EnsureGameManager();
+        BuildMaterials();
+        ClearStageObjects();
+        RemoveExistingPlayer();
+        currentStage = 1;
+        BuildStage();
+        SpawnPlayer();
+        MarkDirty();
+    }
+
+    void HandleStageAdvance()
+    {
+        currentStage = GameManager.Instance.stage;
+        BuildMaterials();
+        ClearStageObjects();
+        BuildStage();
+        RepositionPlayer();
+        GameManager.Instance.totalPellets = pendingPelletCount;
+    }
+
+    void BuildMaterials()
+    {
+        if (materialsBuilt) return;
+        Shader lit = Shader.Find("Universal Render Pipeline/Lit");
+
+        wallMaterial = new Material(lit);
+        wallMaterial.color = new Color(0.05f, 0.08f, 0.3f);
+        wallMaterial.SetFloat("_Smoothness", 0.15f);
+
+        floorMaterial = new Material(lit);
+        floorMaterial.color = new Color(0.05f, 0.05f, 0.08f);
+
+        ceilingMaterial = new Material(lit);
+        ceilingMaterial.color = new Color(0.03f, 0.03f, 0.05f);
+        ceilingMaterial.SetFloat("_Smoothness", 0.05f);
+
+        pelletMaterial = new Material(lit);
+        pelletMaterial.color = Color.white;
+        pelletMaterial.EnableKeyword("_EMISSION");
+        pelletMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+        pelletMaterial.SetColor("_EmissionColor", Color.white * 1f);
+
+        powerPelletMaterial = new Material(lit);
+        powerPelletMaterial.color = Color.yellow;
+        powerPelletMaterial.EnableKeyword("_EMISSION");
+        powerPelletMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+        powerPelletMaterial.SetColor("_EmissionColor", Color.yellow * 1.5f);
+
+        Color staminaGreen = new Color(0.2f, 1f, 0.3f);
+        staminaPelletMaterial = new Material(lit);
+        staminaPelletMaterial.color = staminaGreen;
+        staminaPelletMaterial.EnableKeyword("_EMISSION");
+        staminaPelletMaterial.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+        staminaPelletMaterial.SetColor("_EmissionColor", staminaGreen * 1.5f);
+
+        materialsBuilt = true;
+    }
+
+    void BuildStage()
+    {
+        BuildGrid();
+        BuildFloorWallsCeiling();
+        ghostSpawnCells = ChooseGhostSpawns();
+        powerPelletCells = ChoosePowerPelletCells();
+        staminaPelletCells = ChooseStaminaPelletCells();
+        SpawnPickups();
+        SpawnGhosts();
+        SpawnCeilingGhosts();
+    }
+
+    void ClearStageObjects()
+    {
+        DestroyNamedChild(ref floorObj, "Floor");
+        DestroyNamedChild(ref ceilingObj, "Ceiling");
+        DestroyNamedChild(ref wallsRoot, "Walls");
+        DestroyNamedChild(ref pickupsRoot, "Pickups");
+        DestroyNamedChild(ref ghostsRoot, "Ghosts");
+    }
+
+    // Falls back to finding-by-name because the cached reference fields aren't serialized and are lost
+    // whenever the scene reloads (domain reload, editor restart) — the actual child objects persist fine.
+    void DestroyNamedChild(ref GameObject cached, string childName)
+    {
+        GameObject obj = cached;
+        if (obj == null)
+        {
+            Transform t = transform.Find(childName);
+            if (t != null) obj = t.gameObject;
+        }
+        if (obj != null) DestroyImmediate(obj);
+        cached = null;
+    }
+
+    void RemoveExistingPlayer()
+    {
+        GameObject player = GameObject.FindGameObjectWithTag("Player");
+        if (player != null) DestroyImmediate(player);
+    }
+
+    // Randomized recursive-backtracker maze: every room is a single walkable cell, connectors between
+    // adjacent rooms are carved one at a time, producing 1-wide corridors with plenty of dead ends
+    // (a spanning tree). A few extra connectors are then punched through to add some loop shortcuts.
+    void BuildGrid()
+    {
+        int rooms = Mathf.Min(baseMazeRooms + roomsGrowthPerStage * (currentStage - 1), maxMazeRooms);
+        int roomCols = rooms;
+        int roomRows = rooms;
+
+        width = roomCols * 2 + 1;
+        depth = roomRows * 2 + 1;
+
+        isWall = new bool[width, depth];
+        for (int x = 0; x < width; x++)
+            for (int z = 0; z < depth; z++)
+                isWall[x, z] = true;
+
+        bool[,] visited = new bool[roomCols, roomRows];
+        Vector2Int[] roomDirs = { new Vector2Int(1, 0), new Vector2Int(-1, 0), new Vector2Int(0, 1), new Vector2Int(0, -1) };
+        Stack<Vector2Int> stack = new Stack<Vector2Int>();
+
+        Vector2Int startRoom = Vector2Int.zero;
+        visited[0, 0] = true;
+        CarveRoom(startRoom);
+        stack.Push(startRoom);
+
+        while (stack.Count > 0)
+        {
+            Vector2Int cur = stack.Peek();
+            List<Vector2Int> options = new List<Vector2Int>();
+            foreach (Vector2Int d in roomDirs)
+            {
+                Vector2Int n = cur + d;
+                if (n.x >= 0 && n.y >= 0 && n.x < roomCols && n.y < roomRows && !visited[n.x, n.y])
+                    options.Add(d);
+            }
+
+            if (options.Count == 0) { stack.Pop(); continue; }
+
+            Vector2Int chosenDir = options[Random.Range(0, options.Count)];
+            Vector2Int next = cur + chosenDir;
+            visited[next.x, next.y] = true;
+            CarveRoom(next);
+            CarveWallBetween(cur, chosenDir);
+            stack.Push(next);
+        }
+
+        int extraOpenings = Mathf.Max(2, (roomCols * roomRows) / 12);
+        for (int i = 0; i < extraOpenings; i++)
+        {
+            Vector2Int room = new Vector2Int(Random.Range(0, roomCols), Random.Range(0, roomRows));
+            Vector2Int dir = roomDirs[Random.Range(0, roomDirs.Length)];
+            Vector2Int n = room + dir;
+            if (n.x < 0 || n.y < 0 || n.x >= roomCols || n.y >= roomRows) continue;
+            CarveWallBetween(room, dir);
+        }
+
+        ApplyMazeToStaticGrid();
+
+        List<Vector2Int> allOpenCells = new List<Vector2Int>();
+        for (int x = 0; x < width; x++)
+            for (int z = 0; z < depth; z++)
+                if (!isWall[x, z]) allOpenCells.Add(new Vector2Int(x, z));
+        playerSpawnCell = allOpenCells[Random.Range(0, allOpenCells.Count)];
+    }
+
+    void ApplyMazeToStaticGrid()
+    {
+        MazeGrid.cellSize = cellSize;
+        MazeGrid.origin = Vector3.zero;
+        MazeGrid.width = width;
+        MazeGrid.height = depth;
+        MazeGrid.walkable = new bool[width, depth];
+        MazeGrid.openCells = new List<Vector3>();
+
+        for (int x = 0; x < width; x++)
+        {
+            for (int z = 0; z < depth; z++)
+            {
+                MazeGrid.walkable[x, z] = !isWall[x, z];
+                if (!isWall[x, z]) MazeGrid.openCells.Add(MazeGrid.CellToWorld(x, z));
+            }
+        }
+    }
+
+    void CarveRoom(Vector2Int room)
+    {
+        isWall[room.x * 2 + 1, room.y * 2 + 1] = false;
+    }
+
+    void CarveWallBetween(Vector2Int room, Vector2Int dir)
+    {
+        int gx = room.x * 2 + 1 + dir.x;
+        int gz = room.y * 2 + 1 + dir.y;
+        isWall[gx, gz] = false;
+    }
+
+    void BuildFloorWallsCeiling()
+    {
+        floorObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        floorObj.name = "Floor";
+        floorObj.transform.SetParent(transform);
+        floorObj.transform.position = new Vector3((width - 1) * cellSize / 2f, -0.1f, (depth - 1) * cellSize / 2f);
+        floorObj.transform.localScale = new Vector3(width * cellSize, 0.2f, depth * cellSize);
+        floorObj.GetComponent<Renderer>().sharedMaterial = floorMaterial;
+
+        ceilingObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        ceilingObj.name = "Ceiling";
+        ceilingObj.transform.SetParent(transform);
+        ceilingObj.transform.position = new Vector3((width - 1) * cellSize / 2f, wallHeight + 0.1f, (depth - 1) * cellSize / 2f);
+        ceilingObj.transform.localScale = new Vector3(width * cellSize, 0.2f, depth * cellSize);
+        ceilingObj.GetComponent<Renderer>().sharedMaterial = ceilingMaterial;
+
+        wallsRoot = new GameObject("Walls");
+        wallsRoot.transform.SetParent(transform);
+
+        for (int x = 0; x < width; x++)
+        {
+            for (int z = 0; z < depth; z++)
+            {
+                if (!isWall[x, z]) continue;
+                GameObject wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                wall.name = "Wall_" + x + "_" + z;
+                wall.transform.SetParent(wallsRoot.transform);
+                Vector3 basePos = MazeGrid.CellToWorld(x, z);
+                wall.transform.position = new Vector3(basePos.x, wallHeight / 2f, basePos.z);
+                wall.transform.localScale = new Vector3(cellSize, wallHeight, cellSize);
+                wall.GetComponent<Renderer>().sharedMaterial = wallMaterial;
+            }
+        }
+    }
+
+    List<Vector2Int> ChooseGhostSpawns()
+    {
+        int ghostCount = Mathf.Min(baseGhostCount + (currentStage - 1) / 2, maxGhostCount);
+
+        Dictionary<Vector2Int, int> distances = MazeGrid.BfsDistances(playerSpawnCell);
+        List<KeyValuePair<Vector2Int, int>> sorted = new List<KeyValuePair<Vector2Int, int>>(distances);
+        sorted.Sort((a, b) => b.Value.CompareTo(a.Value));
+
+        return PickSpread(sorted, ghostCount, null);
+    }
+
+    List<Vector2Int> ChoosePowerPelletCells()
+    {
+        Dictionary<Vector2Int, int> distances = MazeGrid.BfsDistances(playerSpawnCell);
+        List<KeyValuePair<Vector2Int, int>> sorted = new List<KeyValuePair<Vector2Int, int>>();
+        foreach (var kv in distances)
+        {
+            if (kv.Key == playerSpawnCell) continue;
+            if (ghostSpawnCells.Contains(kv.Key)) continue;
+            sorted.Add(kv);
+        }
+        sorted.Sort((a, b) => b.Value.CompareTo(a.Value));
+
+        return PickSpread(sorted, powerPelletCount, null);
+    }
+
+    List<Vector2Int> ChooseStaminaPelletCells()
+    {
+        Dictionary<Vector2Int, int> distances = MazeGrid.BfsDistances(playerSpawnCell);
+        List<KeyValuePair<Vector2Int, int>> sorted = new List<KeyValuePair<Vector2Int, int>>();
+        foreach (var kv in distances)
+        {
+            if (kv.Key == playerSpawnCell) continue;
+            if (ghostSpawnCells.Contains(kv.Key)) continue;
+            if (powerPelletCells.Contains(kv.Key)) continue;
+            sorted.Add(kv);
+        }
+        // Closer-in than power pellets on purpose — they're meant to be a reachable safety net,
+        // not a far-flung reward, so sort by ascending distance instead of farthest-first.
+        sorted.Sort((a, b) => a.Value.CompareTo(b.Value));
+
+        return PickSpread(sorted, staminaPelletCount, null);
+    }
+
+    // Greedily picks cells from a (typically farthest-first) sorted list while keeping them spaced apart,
+    // falling back to filling in remaining slots without the spacing rule if not enough candidates qualify.
+    List<Vector2Int> PickSpread(List<KeyValuePair<Vector2Int, int>> sorted, int count, List<Vector2Int> exclude)
+    {
+        List<Vector2Int> chosen = new List<Vector2Int>();
+        foreach (var kv in sorted)
+        {
+            if (chosen.Count >= count) break;
+            if (exclude != null && exclude.Contains(kv.Key)) continue;
+            bool tooClose = false;
+            foreach (Vector2Int c in chosen)
+            {
+                if (Mathf.Abs(c.x - kv.Key.x) + Mathf.Abs(c.y - kv.Key.y) < 4) { tooClose = true; break; }
+            }
+            if (!tooClose) chosen.Add(kv.Key);
+        }
+
+        int idx = 0;
+        while (chosen.Count < count && idx < sorted.Count)
+        {
+            if (!chosen.Contains(sorted[idx].Key)) chosen.Add(sorted[idx].Key);
+            idx++;
+        }
+        return chosen;
+    }
+
+    void SpawnPlayer()
+    {
+        Vector3 spawnPos = MazeGrid.CellToWorld(playerSpawnCell.x, playerSpawnCell.y) + Vector3.up * 1f;
+        GameObject player = Instantiate(playerPrefab, spawnPos, Quaternion.identity);
+        player.name = "Player";
+        player.tag = "Player";
+
+        WirePlayerCamera(player);
+    }
+
+    void WirePlayerCamera(GameObject player)
+    {
+        Camera cam = Camera.main;
+        if (cam == null)
+        {
+            GameObject camObj = new GameObject("PlayerCamera");
+            cam = camObj.AddComponent<Camera>();
+            camObj.AddComponent<AudioListener>();
+            camObj.tag = "MainCamera";
+        }
+
+        FirstPersonController fpc = player.GetComponent<FirstPersonController>();
+        if (fpc != null) fpc.playerCamera = cam;
+    }
+
+    void RepositionPlayer()
+    {
+        GameObject player = GameObject.FindGameObjectWithTag("Player");
+        if (player == null) return;
+
+        CharacterController cc = player.GetComponent<CharacterController>();
+        Vector3 spawnPos = MazeGrid.CellToWorld(playerSpawnCell.x, playerSpawnCell.y) + Vector3.up * 1f;
+
+        cc.enabled = false;
+        player.transform.position = spawnPos;
+        cc.enabled = true;
+    }
+
+    void SpawnPickups()
+    {
+        pickupsRoot = new GameObject("Pickups");
+        pickupsRoot.transform.SetParent(transform);
+
+        int pelletCount = 0;
+
+        for (int x = 0; x < width; x++)
+        {
+            for (int z = 0; z < depth; z++)
+            {
+                if (isWall[x, z]) continue;
+                Vector2Int cell = new Vector2Int(x, z);
+                if (cell == playerSpawnCell) continue;
+                if (ghostSpawnCells.Contains(cell)) continue;
+
+                Vector3 pos = MazeGrid.CellToWorld(x, z);
+
+                if (powerPelletCells.Contains(cell))
+                {
+                    GameObject pp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    pp.name = "PowerPellet";
+                    pp.transform.SetParent(pickupsRoot.transform);
+                    pp.transform.position = pos + Vector3.up * 0.8f;
+                    pp.transform.localScale = Vector3.one * 0.8f;
+                    pp.GetComponent<Renderer>().sharedMaterial = powerPelletMaterial;
+                    pp.GetComponent<Collider>().isTrigger = true;
+                    pp.AddComponent<PowerPellet>();
+                }
+                else if (staminaPelletCells.Contains(cell))
+                {
+                    GameObject sp = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    sp.name = "StaminaPellet";
+                    sp.transform.SetParent(pickupsRoot.transform);
+                    sp.transform.position = pos + Vector3.up * 0.7f;
+                    sp.transform.localScale = Vector3.one * 0.6f;
+                    sp.GetComponent<Renderer>().sharedMaterial = staminaPelletMaterial;
+                    sp.GetComponent<Collider>().isTrigger = true;
+                    sp.AddComponent<StaminaPellet>();
+                }
+                else
+                {
+                    GameObject p = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                    p.name = "Pellet";
+                    p.transform.SetParent(pickupsRoot.transform);
+                    p.transform.position = pos + Vector3.up * 0.6f;
+                    p.transform.localScale = Vector3.one * 0.3f;
+                    p.GetComponent<Renderer>().sharedMaterial = pelletMaterial;
+                    p.GetComponent<Collider>().isTrigger = true;
+                    p.AddComponent<Pellet>();
+                    pelletCount++;
+                }
+            }
+        }
+
+        pendingPelletCount = pelletCount;
+    }
+
+    void SpawnGhosts()
+    {
+        ghostsRoot = new GameObject("Ghosts");
+        ghostsRoot.transform.SetParent(transform);
+
+        for (int i = 0; i < ghostSpawnCells.Count; i++)
+        {
+            Color c = ghostColors[i % ghostColors.Length];
+            Ghost ghost = CreateGhostAt(ghostSpawnCells[i], c, ghostsRoot.transform);
+            ghost.personality = i % 4;
+            ghost.scatterCell = ghostSpawnCells[(i + ghostSpawnCells.Count / 2) % ghostSpawnCells.Count];
+        }
+    }
+
+    // Used both for normal ghost spawns and for a ceiling ghost that has just dropped onto the floor.
+    // Size/collider/movement defaults all live on the Ghost prefab now — only the per-spawn color varies here.
+    Ghost CreateGhostAt(Vector2Int cell, Color color, Transform parent)
+    {
+        Vector3 basePos = MazeGrid.CellToWorld(cell.x, cell.y);
+        Vector3 pos = new Vector3(basePos.x, GhostRestY, basePos.z);
+        GameObject g = Instantiate(ghostPrefab, pos, Quaternion.identity, parent);
+        g.name = "Ghost";
+
+        Ghost ghost = g.GetComponent<Ghost>();
+        Renderer rend = ghost.bodyRenderer != null ? ghost.bodyRenderer : g.GetComponentInChildren<Renderer>();
+        Material mat = new Material(rend.sharedMaterial);
+        mat.color = color;
+        if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", color * 0.6f);
+        rend.material = mat;
+
+        ghost.bodyRenderer = rend;
+        ghost.normalColor = color;
+        return ghost;
+    }
+
+    // Called by CeilingGhost once it lands on the player's location.
+    public void SpawnGroundGhostAt(Vector3 pos, Color color)
+    {
+        Transform parent = ghostsRoot != null ? ghostsRoot.transform : transform;
+        Vector2Int cell = MazeGrid.WorldToCell(pos);
+        Ghost ghost = CreateGhostAt(cell, color, parent);
+        ghost.personality = 0; // fell right on top of the player — go straight for them
+        ghost.scatterCell = playerSpawnCell;
+    }
+
+    void SpawnCeilingGhosts()
+    {
+        int count = Mathf.Min(ceilingGhostCount + (currentStage - 1) / 3, maxCeilingGhostCount);
+
+        for (int i = 0; i < count && i < ghostSpawnCells.Count; i++)
+        {
+            Vector2Int cell = ghostSpawnCells[ghostSpawnCells.Count - 1 - i];
+            Vector3 basePos = MazeGrid.CellToWorld(cell.x, cell.y);
+            Vector3 spawnPos = new Vector3(basePos.x, wallHeight - 0.5f, basePos.z);
+
+            GameObject g = Instantiate(ceilingGhostPrefab, spawnPos, Quaternion.Euler(180f, 0f, 0f), ghostsRoot.transform);
+            g.name = "CeilingGhost_" + i;
+
+            CeilingGhost cg = g.GetComponent<CeilingGhost>();
+            cg.groundHeight = GhostRestY;
+            cg.Init(wallHeight);
+        }
+    }
+
+    // Always destroys and recreates rather than reusing a found instance — mirrors RemoveExistingPlayer.
+    // A GameManager left over in the scene (e.g. from a previous "Generate Maze Now" run) has no
+    // guaranteed Awake() order relative to this LevelBuilder, so reusing it could leave
+    // GameManager.Instance null right when the totalPellets assignment below needs it. Creating fresh
+    // here calls Awake() synchronously (AddComponent guarantees this), so Instance is always ready.
+    void EnsureGameManager()
+    {
+        GameManager existing = FindObjectOfType<GameManager>();
+        if (existing != null) DestroyImmediate(existing.gameObject);
+
+        GameObject gmObj = new GameObject("GameManager");
+        gmObj.AddComponent<GameManager>();
+    }
+
+    void MarkDirty()
+    {
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+        if (!Application.isPlaying)
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+#endif
+    }
+}
