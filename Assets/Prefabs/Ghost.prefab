@@ -129,12 +129,15 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Ghost
   personality: 0
   scatterCell: {x: 0, y: 0}
-  moveSpeed: 3.5
+  moveSpeed: 2
   fleeSpeedMultiplier: 0.85
   catchRadius: 0.9
-  loseInterestDistance: 1000
-  maxBerserkSpeedBoost: 0.5
+  berserkStartStage: 4
   directChaseSmoothTime: 0.12
+  visionRange: 10
+  chaseMemoryDuration: 3
+  fromCeiling: 0
+  maxBerserkSpeedBoost: 0.5
   bodyRenderer: {fileID: 2411462502612229592}
   normalColor: {r: 1, g: 0.2, b: 0.2, a: 1}
   vulnerableColor: {r: 0.2, g: 0.4, b: 1, a: 1}

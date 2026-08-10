@@ -73,9 +73,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::FirstPersonController
   walkSpeed: 2.2
   sprintSpeed: 6.5
-  staminaMax: 100
+  staminaMax: 130
   staminaDrainPerSec: 28
-  staminaRegenPerSec: 6
+  staminaRegenPerSec: 7
   staminaSprintReadyFraction: 0.15
   mouseSensitivity: 0.15
   gravity: -20

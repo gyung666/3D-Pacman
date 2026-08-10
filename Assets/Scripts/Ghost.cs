@@ -8,15 +8,28 @@ public class Ghost : MonoBehaviour
     public int personality;
     public Vector2Int scatterCell;
 
-    public float moveSpeed = 3.5f;
+    // Kept below the player's walk speed (2.2) on purpose: once the player's stamina locks out
+    // during a chase, they're forced to walk, and if the ghost were faster than a walk the lockout
+    // would be an automatic catch no matter how much stamina they started with. Below walk speed,
+    // a stamina lockout is a close call decided by positioning, not a guaranteed loss.
+    public float moveSpeed = 2f;
     public float fleeSpeedMultiplier = 0.85f;
     public float catchRadius = 0.9f;
+    // Berserk only kicks in from this stage onward (see maxBerserkSpeedBoost below).
+    public int berserkStartStage = 4;
     // Smoothing time for the close-quarters direct chase below — gives the ghost a bit of turning
     // inertia instead of a zero-turn-radius homing lock, so a well-timed sidestep in a dead end can
     // actually create a gap to slip through instead of the ghost re-aiming perfectly every frame.
     public float directChaseSmoothTime = 0.12f;
-    // Effectively "never gives up" at any maze size we generate.
-    public float loseInterestDistance = 1000f;
+    // How far the ghost can "see" the player (horizontal distance) before it starts chasing at all.
+    public float visionRange = 10f;
+    // Once the player leaves visionRange, the ghost keeps chasing from memory for this long before
+    // actually giving up and wandering off — so briefly ducking out of range isn't an instant reprieve.
+    public float chaseMemoryDuration = 3f;
+    // Set true only for ghosts created by a CeilingGhost landing (see LevelBuilder.SpawnGroundGhostAt).
+    // When one of these gives up the chase, it climbs back to the ceiling instead of wandering the
+    // floor forever — mirrors how it got there in the first place.
+    public bool fromCeiling;
     // As the player clears out pellets, ghosts get faster — up to this much extra speed
     // (as a fraction of moveSpeed) once every pellet is gone. Kept low enough that a fully
     // charged sprint can still outrun a berserk ghost.
@@ -35,12 +48,15 @@ public class Ghost : MonoBehaviour
     bool justTeleported;
     bool wasInPlayerCell;
     Vector3 directChaseVelocity;
+    float lastSeenPlayerTime = -999f;
+
+    bool HasRecentlySeenPlayer => Time.time - lastSeenPlayerTime <= chaseMemoryDuration;
 
     void OnDestroy()
     {
         if (GameManager.Instance != null)
         {
-            GameManager.Instance.OnPowerModeStart -= UpdateVisual;
+            GameManager.Instance.OnPowerModeStart -= HandlePowerModeStart;
             GameManager.Instance.OnPowerModeEnd -= UpdateVisual;
         }
     }
@@ -51,14 +67,28 @@ public class Ghost : MonoBehaviour
         targetWorldPos = transform.position;
 
         AcquirePlayerIfNeeded();
+        // Otherwise a ghost spawned right next to the player would still wander for a moment before
+        // its first Update() tick registers vision — PickNewDirection() runs before Update() ever does.
+        if (player != null && HorizontalDistance(transform.position, player.position) <= visionRange)
+            lastSeenPlayerTime = Time.time;
         PickNewDirection();
 
         if (GameManager.Instance != null)
         {
-            GameManager.Instance.OnPowerModeStart += UpdateVisual;
+            GameManager.Instance.OnPowerModeStart += HandlePowerModeStart;
             GameManager.Instance.OnPowerModeEnd += UpdateVisual;
         }
         UpdateVisual();
+    }
+
+    // Without this, a ghost already mid-path toward the player wouldn't actually start fleeing
+    // until it happened to reach its next cell and re-evaluate on its own — PickNewDirection() only
+    // runs at specific trigger points, not every frame. Forcing it here makes every ghost flee the
+    // instant the power pellet is eaten, not whenever they next happened to re-path anyway.
+    void HandlePowerModeStart()
+    {
+        UpdateVisual();
+        PickNewDirection();
     }
 
     // Defensive: if the player reference is ever missing or was pointing at a destroyed object
@@ -88,8 +118,13 @@ public class Ghost : MonoBehaviour
 
         AcquirePlayerIfNeeded();
 
+        if (player != null && HorizontalDistance(transform.position, player.position) <= visionRange)
+            lastSeenPlayerTime = Time.time;
+
         bool vulnerable = GameManager.Instance.PowerModeActive;
-        float berserk = 1f + GameManager.Instance.PelletProgress * maxBerserkSpeedBoost;
+        float berserk = GameManager.Instance.stage >= berserkStartStage
+            ? 1f + GameManager.Instance.PelletProgress * maxBerserkSpeedBoost
+            : 1f;
         float speed = moveSpeed * berserk * (vulnerable ? fleeSpeedMultiplier : 1f);
 
         // The grid path only ever aims at cell CENTERS. That's fine for travelling through the
@@ -214,9 +249,13 @@ public class Ghost : MonoBehaviour
             return;
         }
 
-        float distToPlayer = Vector3.Distance(transform.position, player.position);
-        if (distToPlayer > loseInterestDistance)
+        if (!HasRecentlySeenPlayer)
         {
+            if (fromCeiling)
+            {
+                ReturnToCeiling();
+                return;
+            }
             Wander();
             return;
         }
@@ -239,7 +278,10 @@ public class Ghost : MonoBehaviour
 
     void FleeFrom(Vector2Int playerCell)
     {
-        List<Vector2Int> options = ValidOptions();
+        // allowReverse: true — fleeing very often means turning around and going back the way it
+        // came, which the normal anti-U-turn rule (meant to keep chase/wander smooth) would
+        // otherwise block, leaving the ghost with no real way to retreat in a narrow corridor.
+        List<Vector2Int> options = ValidOptions(true);
         if (options.Count == 0) return;
 
         Vector2Int chosen = options[Random.Range(0, options.Count)];
@@ -265,14 +307,14 @@ public class Ghost : MonoBehaviour
         targetWorldPos = MazeGrid.CellToWorld(targetCell.x, targetCell.y);
     }
 
-    List<Vector2Int> ValidOptions()
+    List<Vector2Int> ValidOptions(bool allowReverse = false)
     {
         List<Vector2Int> options = new List<Vector2Int>();
         foreach (Vector2Int d in Dirs)
         {
             Vector2Int next = currentCell + d;
             if (!MazeGrid.IsWalkable(next.x, next.y)) continue;
-            if (moveDir != Vector2Int.zero && d == -moveDir) continue;
+            if (!allowReverse && moveDir != Vector2Int.zero && d == -moveDir) continue;
             options.Add(d);
         }
         if (options.Count == 0)
@@ -282,6 +324,15 @@ public class Ghost : MonoBehaviour
                 options.Add(rev);
         }
         return options;
+    }
+
+    // A ghost that dropped from the ceiling and then lost the player climbs back up instead of
+    // wandering the floor forever, mirroring how it got down here in the first place.
+    void ReturnToCeiling()
+    {
+        LevelBuilder lb = FindObjectOfType<LevelBuilder>();
+        if (lb != null) lb.SpawnCeilingGhostAt(transform.position, normalColor);
+        Destroy(gameObject);
     }
 
     void TeleportToRandomSpawn()

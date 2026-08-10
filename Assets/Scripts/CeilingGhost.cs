@@ -17,7 +17,7 @@ public class CeilingGhost : MonoBehaviour
     public Renderer bodyRenderer;
     public Color color = new Color(0.35f, 0.05f, 0.55f);
 
-    enum Phase { Patrol, Dropping, Done }
+    enum Phase { Patrol, Dropping, Rising, Done }
     Phase phase = Phase.Patrol;
 
     static readonly Vector2Int[] Dirs = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
@@ -36,12 +36,25 @@ public class CeilingGhost : MonoBehaviour
         wallHeight = ceilingHeight;
     }
 
+    // Used when a ghost that dropped from here gives up the chase and climbs back up, instead of
+    // the normal stage-start spawn. Called right after Instantiate(), which runs before this
+    // object's own Start() — Start() checks for Phase.Rising and leaves this setup alone.
+    public void InitRising(float ceilingHeight)
+    {
+        wallHeight = ceilingHeight;
+        phase = Phase.Rising;
+        dropTimer = 0f;
+        dropStartPos = transform.position;
+        targetWorldPos = new Vector3(transform.position.x, CeilingY, transform.position.z);
+    }
+
     void Start()
     {
+        AcquirePlayerIfNeeded();
+        if (phase == Phase.Rising) return; // InitRising() already set up currentCell/targetWorldPos
+
         currentCell = MazeGrid.WorldToCell(transform.position);
         targetWorldPos = transform.position;
-
-        AcquirePlayerIfNeeded();
         PickWanderDirection();
     }
 
@@ -62,7 +75,9 @@ public class CeilingGhost : MonoBehaviour
 
         if (phase == Phase.Patrol)
         {
-            float berserk = 1f + GameManager.Instance.PelletProgress * 0.6f;
+            float berserk = GameManager.Instance.stage >= 4
+                ? 1f + GameManager.Instance.PelletProgress * 0.6f
+                : 1f;
             transform.position = Vector3.MoveTowards(transform.position, targetWorldPos, patrolSpeed * berserk * Time.deltaTime);
             if (Vector3.Distance(transform.position, targetWorldPos) < 0.05f)
             {
@@ -70,7 +85,9 @@ public class CeilingGhost : MonoBehaviour
                 PickWanderDirection();
             }
 
-            if (IsAlignedAbovePlayer())
+            // Don't drop onto a player who's currently powered up — they'd just flee the instant
+            // this ghost landed and became a ground Ghost, so there's no point giving up the height.
+            if (!GameManager.Instance.PowerModeActive && IsAlignedAbovePlayer())
                 StartDrop();
         }
         else if (phase == Phase.Dropping)
@@ -80,6 +97,18 @@ public class CeilingGhost : MonoBehaviour
             Vector3 dropEndPos = new Vector3(player.position.x, groundHeight, player.position.z);
             transform.position = Vector3.Lerp(dropStartPos, dropEndPos, t);
             if (t >= 1f) LandAndBecomeGhost();
+        }
+        else if (phase == Phase.Rising)
+        {
+            dropTimer += Time.deltaTime;
+            float t = Mathf.Clamp01(dropTimer / dropDuration);
+            transform.position = Vector3.Lerp(dropStartPos, targetWorldPos, t);
+            if (t >= 1f)
+            {
+                phase = Phase.Patrol;
+                currentCell = MazeGrid.WorldToCell(transform.position);
+                PickWanderDirection();
+            }
         }
     }
 

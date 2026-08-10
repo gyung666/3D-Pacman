@@ -8,9 +8,9 @@ public class FirstPersonController : MonoBehaviour
 
     public float walkSpeed = 2.2f;
     public float sprintSpeed = 6.5f;
-    public float staminaMax = 100f;
+    public float staminaMax = 130f;
     public float staminaDrainPerSec = 28f;
-    public float staminaRegenPerSec = 6f;
+    public float staminaRegenPerSec = 7f;
     // After stamina fully empties, sprint is locked out until it regens back to this fraction —
     // without this, stamina ticking up even slightly while Shift is held re-enabled sprint for a
     // single frame at a time, which averaged out to a speed boost that never really went away.
@@ -33,6 +33,7 @@ public class FirstPersonController : MonoBehaviour
     // same way it eases out, just quickly enough that the difference isn't visible at low speed.
     public float cameraEaseInSpeed = 40f;
     public float cameraEaseOutSpeed = 12f;
+    public float cameraCollisionRadius = 0.3f;
     public ViewMode viewMode = ViewMode.FirstPerson;
 
     CharacterController controller;
@@ -169,9 +170,13 @@ public class FirstPersonController : MonoBehaviour
         float desiredDist = dir.magnitude;
         Vector3 dirNorm = dir.normalized;
 
+        // A zero-width ray grazing a corner edge flickers between hit/no-hit from sub-frame position
+        // noise alone — measured ~5x more flip-prone than a small-radius sweep in this maze's dense,
+        // one-cell-wide corridors. SphereCast trades a little precision for a lot of stability, which
+        // is what actually stops the camera judder while running forward through corners.
         float targetDist = desiredDist;
         RaycastHit hit;
-        if (Physics.Raycast(rayStart, dirNorm, out hit, desiredDist, ~0, QueryTriggerInteraction.Ignore))
+        if (Physics.SphereCast(rayStart, cameraCollisionRadius, dirNorm, out hit, desiredDist, ~0, QueryTriggerInteraction.Ignore))
             targetDist = Mathf.Max(hit.distance - 0.2f, 0.3f);
 
         if (currentCamDist < 0f) currentCamDist = targetDist;

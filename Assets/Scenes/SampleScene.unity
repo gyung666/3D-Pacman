@@ -3968,6 +3968,7 @@ MonoBehaviour:
   eyeHeight: 1.15
   thirdPersonDistance: 3.6
   thirdPersonHeight: 0.5
+  cameraEaseInSpeed: 40
   cameraEaseOutSpeed: 12
   viewMode: 0
 --- !u!143 &171219799
@@ -4264,17 +4265,22 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f9838882e25135d4db745ce6a39f8b72, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LevelBuilder
-  baseMazeRooms: 9
-  roomsGrowthPerStage: 2
-  maxMazeRooms: 17
+  pelletCountByStage:
+  - 30
+  - 50
+  - 80
+  - 100
+  - 120
+  - 150
+  - 170
+  - 190
+  - 210
+  powerPelletRatio: 0.1
+  staminaPelletRatio: 0.3
   cellSize: 4
   wallHeight: 3.5
   baseGhostCount: 4
-  maxGhostCount: 8
-  powerPelletCount: 6
-  staminaPelletCount: 5
-  ceilingGhostCount: 1
-  maxCeilingGhostCount: 3
+  baseCeilingGhostCount: 1
   playerPrefab: {fileID: 614616785658129177, guid: 0e1b872a48eb8ea4193e0590d6b79173, type: 3}
   ghostPrefab: {fileID: 3317110986275060684, guid: 1f447ee03192cda48b2cd1ebb3e17613, type: 3}
   ceilingGhostPrefab: {fileID: 2969384051814193523, guid: 4347cc622753b7644814d54fb572832b, type: 3}
@@ -25172,6 +25178,7 @@ MonoBehaviour:
   moveSpeed: 3.5
   fleeSpeedMultiplier: 0.85
   catchRadius: 1.2
+  directChaseSmoothTime: 0.12
   loseInterestDistance: 1000
   maxBerserkSpeedBoost: 0.5
   bodyRenderer: {fileID: 1185595708}
@@ -31619,6 +31626,7 @@ MonoBehaviour:
   moveSpeed: 3.5
   fleeSpeedMultiplier: 0.85
   catchRadius: 1.2
+  directChaseSmoothTime: 0.12
   loseInterestDistance: 1000
   maxBerserkSpeedBoost: 0.5
   bodyRenderer: {fileID: 1470784250}
@@ -32108,6 +32116,7 @@ MonoBehaviour:
   moveSpeed: 3.5
   fleeSpeedMultiplier: 0.85
   catchRadius: 1.2
+  directChaseSmoothTime: 0.12
   loseInterestDistance: 1000
   maxBerserkSpeedBoost: 0.5
   bodyRenderer: {fileID: 1475284601}
@@ -39459,6 +39468,7 @@ MonoBehaviour:
   moveSpeed: 3.5
   fleeSpeedMultiplier: 0.85
   catchRadius: 1.2
+  directChaseSmoothTime: 0.12
   loseInterestDistance: 1000
   maxBerserkSpeedBoost: 0.5
   bodyRenderer: {fileID: 1830466110}

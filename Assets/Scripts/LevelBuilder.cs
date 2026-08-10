@@ -3,19 +3,18 @@ using UnityEngine;
 
 public class LevelBuilder : MonoBehaviour
 {
-    [Header("Maze size / difficulty")]
-    public int baseMazeRooms = 9;
-    public int roomsGrowthPerStage = 2;
-    public int maxMazeRooms = 17;
+    [Header("Maze size / difficulty (stage 1-9 explicit; holds at stage 9's values after that)")]
+    // Score-pellet target per stage. Map size is derived FROM this (see RoomsForOpenCellTarget) so
+    // the maze is always roughly "full" of this many score pellets rather than the pellet count
+    // being a leftover byproduct of a separately-tuned maze size.
+    public int[] pelletCountByStage = { 30, 50, 80, 100, 120, 150, 170, 190, 210 };
+    public float powerPelletRatio = 0.10f;
+    public float staminaPelletRatio = 0.30f;
     public float cellSize = 4f;
     public float wallHeight = 3.5f;
 
-    public int baseGhostCount = 4;
-    public int maxGhostCount = 8;
-    public int powerPelletCount = 6;
-    public int staminaPelletCount = 5;
-    public int ceilingGhostCount = 1;
-    public int maxCeilingGhostCount = 3;
+    public int baseGhostCount = 4; // stage 1; +1 ghost per stage after that
+    public int baseCeilingGhostCount = 1; // stage 1; +1 every 2 stages (2, 4, 6, 8...)
 
     [Header("Prefabs (edit these directly for size/behavior)")]
     public GameObject playerPrefab;
@@ -148,14 +147,39 @@ public class LevelBuilder : MonoBehaviour
 
     void BuildStage()
     {
-        BuildGrid();
+        // Clamp to the length of the tuned array — stage 10+ just keeps playing stage 9's numbers
+        // forever instead of extrapolating into untested territory.
+        int stageIndex = Mathf.Clamp(currentStage, 1, pelletCountByStage.Length);
+        int pelletTarget = pelletCountByStage[stageIndex - 1];
+        int powerCount = Mathf.Max(1, Mathf.RoundToInt(pelletTarget * powerPelletRatio));
+        int staminaCount = Mathf.Max(1, Mathf.RoundToInt(pelletTarget * staminaPelletRatio));
+        int ghostCount = baseGhostCount + (stageIndex - 1);
+        int ceilingCount = baseCeilingGhostCount + stageIndex / 2;
+
+        // Reserve one cell for the player spawn plus one per ghost/power/stamina spawn, then size
+        // the maze so roughly `pelletTarget` cells are left over for score pellets.
+        int reserved = 1 + ghostCount + powerCount + staminaCount;
+        int rooms = RoomsForOpenCellTarget(pelletTarget + reserved);
+
+        BuildGrid(rooms);
         BuildFloorWallsCeiling();
-        ghostSpawnCells = ChooseGhostSpawns();
-        powerPelletCells = ChoosePowerPelletCells();
-        staminaPelletCells = ChooseStaminaPelletCells();
+        ghostSpawnCells = ChooseGhostSpawns(ghostCount);
+        powerPelletCells = ChoosePowerPelletCells(powerCount);
+        staminaPelletCells = ChooseStaminaPelletCells(staminaCount);
         SpawnPickups();
         SpawnGhosts();
-        SpawnCeilingGhosts();
+        SpawnCeilingGhosts(ceilingCount);
+    }
+
+    // The recursive-backtracker grid below produces roughly (rooms^2) room-center cells plus
+    // (rooms^2 - 1) spanning-tree connector cells between them, i.e. ~2*rooms^2 open cells total
+    // (the small number of extra loop-opening cells is ignored as noise). Solving that for rooms
+    // given a target open-cell count is an approximation on purpose — exact pellet counts aren't
+    // the goal, a maze that's "about full" of that many pellets is.
+    static int RoomsForOpenCellTarget(int openCellsNeeded)
+    {
+        int rooms = Mathf.CeilToInt(Mathf.Sqrt((openCellsNeeded + 1) / 2f));
+        return Mathf.Clamp(rooms, 4, 20);
     }
 
     void ClearStageObjects()
@@ -190,9 +214,8 @@ public class LevelBuilder : MonoBehaviour
     // Randomized recursive-backtracker maze: every room is a single walkable cell, connectors between
     // adjacent rooms are carved one at a time, producing 1-wide corridors with plenty of dead ends
     // (a spanning tree). A few extra connectors are then punched through to add some loop shortcuts.
-    void BuildGrid()
+    void BuildGrid(int rooms)
     {
-        int rooms = Mathf.Min(baseMazeRooms + roomsGrowthPerStage * (currentStage - 1), maxMazeRooms);
         int roomCols = rooms;
         int roomRows = rooms;
 
@@ -319,10 +342,8 @@ public class LevelBuilder : MonoBehaviour
         }
     }
 
-    List<Vector2Int> ChooseGhostSpawns()
+    List<Vector2Int> ChooseGhostSpawns(int ghostCount)
     {
-        int ghostCount = Mathf.Min(baseGhostCount + (currentStage - 1) / 2, maxGhostCount);
-
         Dictionary<Vector2Int, int> distances = MazeGrid.BfsDistances(playerSpawnCell);
         List<KeyValuePair<Vector2Int, int>> sorted = new List<KeyValuePair<Vector2Int, int>>(distances);
         sorted.Sort((a, b) => b.Value.CompareTo(a.Value));
@@ -330,7 +351,7 @@ public class LevelBuilder : MonoBehaviour
         return PickSpread(sorted, ghostCount, null);
     }
 
-    List<Vector2Int> ChoosePowerPelletCells()
+    List<Vector2Int> ChoosePowerPelletCells(int powerCount)
     {
         Dictionary<Vector2Int, int> distances = MazeGrid.BfsDistances(playerSpawnCell);
         List<KeyValuePair<Vector2Int, int>> sorted = new List<KeyValuePair<Vector2Int, int>>();
@@ -342,10 +363,10 @@ public class LevelBuilder : MonoBehaviour
         }
         sorted.Sort((a, b) => b.Value.CompareTo(a.Value));
 
-        return PickSpread(sorted, powerPelletCount, null);
+        return PickSpread(sorted, powerCount, null);
     }
 
-    List<Vector2Int> ChooseStaminaPelletCells()
+    List<Vector2Int> ChooseStaminaPelletCells(int staminaCount)
     {
         Dictionary<Vector2Int, int> distances = MazeGrid.BfsDistances(playerSpawnCell);
         List<KeyValuePair<Vector2Int, int>> sorted = new List<KeyValuePair<Vector2Int, int>>();
@@ -360,7 +381,7 @@ public class LevelBuilder : MonoBehaviour
         // not a far-flung reward, so sort by ascending distance instead of farthest-first.
         sorted.Sort((a, b) => a.Value.CompareTo(b.Value));
 
-        return PickSpread(sorted, staminaPelletCount, null);
+        return PickSpread(sorted, staminaCount, null);
     }
 
     // Greedily picks cells from a (typically farthest-first) sorted list while keeping them spaced apart,
@@ -528,12 +549,27 @@ public class LevelBuilder : MonoBehaviour
         Ghost ghost = CreateGhostAt(cell, color, parent);
         ghost.personality = 0; // fell right on top of the player — go straight for them
         ghost.scatterCell = playerSpawnCell;
+        ghost.fromCeiling = true; // if it loses the player, it should climb back up rather than wander
     }
 
-    void SpawnCeilingGhosts()
+    // Called by Ghost when a ceiling-dropped ghost gives up the chase — the reverse of
+    // SpawnGroundGhostAt. Spawns at ground level and rises to the ceiling (InitRising), mirroring
+    // the drop animation instead of just popping into place.
+    public void SpawnCeilingGhostAt(Vector3 groundPos, Color color)
     {
-        int count = Mathf.Min(ceilingGhostCount + (currentStage - 1) / 3, maxCeilingGhostCount);
+        Transform parent = ghostsRoot != null ? ghostsRoot.transform : transform;
 
+        GameObject g = Instantiate(ceilingGhostPrefab, groundPos, Quaternion.Euler(180f, 0f, 0f), parent);
+        g.name = "CeilingGhost_Returned";
+
+        CeilingGhost cg = g.GetComponent<CeilingGhost>();
+        cg.groundHeight = GhostRestY;
+        cg.color = color;
+        cg.InitRising(wallHeight);
+    }
+
+    void SpawnCeilingGhosts(int count)
+    {
         for (int i = 0; i < count && i < ghostSpawnCells.Count; i++)
         {
             Vector2Int cell = ghostSpawnCells[ghostSpawnCells.Count - 1 - i];
