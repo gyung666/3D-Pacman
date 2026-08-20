@@ -34,6 +34,9 @@ public class FirstPersonController : MonoBehaviour
     public float cameraEaseInSpeed = 40f;
     public float cameraEaseOutSpeed = 12f;
     public float cameraCollisionRadius = 0.3f;
+    // How fast the player model visually turns to face its movement direction in third person
+    // (degrees/sec) — unused in first person, where the model IS the look direction.
+    public float thirdPersonTurnSpeed = 540f;
     public ViewMode viewMode = ViewMode.FirstPerson;
 
     CharacterController controller;
@@ -43,6 +46,10 @@ public class FirstPersonController : MonoBehaviour
     float stamina;
     bool staminaLocked;
     float currentCamDist = -1f;
+    // Third-person camera orbits the player independently of which way the player model is facing
+    // — mouse X drives this directly instead of rotating transform, so looking around doesn't spin
+    // the character. Initialized from the player's own facing so entering third person doesn't jump.
+    float cameraYaw;
 
     public bool IsSprinting { get; private set; }
     public float StaminaFraction => staminaMax > 0f ? stamina / staminaMax : 0f;
@@ -57,6 +64,8 @@ public class FirstPersonController : MonoBehaviour
     {
         controller = GetComponent<CharacterController>();
         stamina = staminaMax;
+
+        cameraYaw = transform.eulerAngles.y;
 
         GameObject pivotObj = new GameObject("CameraPivot");
         cameraPivot = pivotObj.transform;
@@ -84,10 +93,17 @@ public class FirstPersonController : MonoBehaviour
         Cursor.visible = false;
     }
 
-    void ApplyViewMode()
+void ApplyViewMode()
     {
         if (bodyRenderer != null) bodyRenderer.enabled = viewMode == ViewMode.ThirdPerson;
         currentCamDist = -1f; // force a fresh snap next LateUpdate instead of easing from a stale distance
+
+        // Third person tracks its own free-orbit yaw separately from the player's facing; keep the
+        // two in sync at the moment of switching so the view doesn't jump either direction.
+        if (viewMode == ViewMode.ThirdPerson)
+            cameraYaw = transform.eulerAngles.y;
+        else
+            transform.rotation = Quaternion.Euler(0f, cameraYaw, 0f);
 
         if (playerCamera == null) return;
 
@@ -99,7 +115,7 @@ public class FirstPersonController : MonoBehaviour
         }
     }
 
-    void Update()
+void Update()
     {
         if (GameManager.Instance != null && GameManager.Instance.State != GameManager.GameState.Playing)
             return;
@@ -117,7 +133,14 @@ public class FirstPersonController : MonoBehaviour
         if (Cursor.lockState == CursorLockMode.Locked)
         {
             Vector2 delta = mouse.delta.ReadValue() * mouseSensitivity;
-            transform.Rotate(Vector3.up * delta.x);
+
+            // First person: mouse X turns the character itself, since the model IS the look
+            // direction there. Third person: mouse X orbits the camera around the player instead —
+            // rotating transform here would spin the character every time you just looked around.
+            if (viewMode == ViewMode.ThirdPerson)
+                cameraYaw += delta.x;
+            else
+                transform.Rotate(Vector3.up * delta.x);
 
             cameraPitch -= delta.y;
             cameraPitch = Mathf.Clamp(cameraPitch, -60f, 75f);
@@ -145,8 +168,27 @@ public class FirstPersonController : MonoBehaviour
 
         float currentSpeed = IsSprinting ? sprintSpeed : walkSpeed;
 
-        Vector3 move = transform.right * h + transform.forward * v;
-        move = Vector3.ClampMagnitude(move, 1f) * currentSpeed;
+        Vector3 move;
+        if (viewMode == ViewMode.ThirdPerson)
+        {
+            // Movement is relative to the free-orbiting camera, not the character's current facing —
+            // standard third-person controls. The character then visibly turns to face wherever it's
+            // actually walking, independently of camera orbit.
+            Quaternion camYawRot = Quaternion.Euler(0f, cameraYaw, 0f);
+            move = camYawRot * new Vector3(h, 0f, v);
+            move = Vector3.ClampMagnitude(move, 1f) * currentSpeed;
+
+            if (moving)
+            {
+                Quaternion faceRot = Quaternion.LookRotation(new Vector3(move.x, 0f, move.z).normalized, Vector3.up);
+                transform.rotation = Quaternion.RotateTowards(transform.rotation, faceRot, thirdPersonTurnSpeed * Time.deltaTime);
+            }
+        }
+        else
+        {
+            move = transform.right * h + transform.forward * v;
+            move = Vector3.ClampMagnitude(move, 1f) * currentSpeed;
+        }
 
         if (controller.isGrounded && verticalVelocity < 0f)
             verticalVelocity = -1f;
@@ -156,16 +198,18 @@ public class FirstPersonController : MonoBehaviour
         controller.Move(move * Time.deltaTime);
     }
 
-    void LateUpdate()
+void LateUpdate()
     {
         if (viewMode != ViewMode.ThirdPerson || playerCamera == null) return;
 
-        // Position is derived from yaw only (not pitch), so looking up/down doesn't swing the
-        // camera through the floor or ceiling. The aim point below still reacts to pitch.
-        Vector3 desiredCamPos = transform.TransformPoint(new Vector3(0f, eyeHeight + thirdPersonHeight, -thirdPersonDistance));
-        Vector3 aimPoint = cameraPivot.position + cameraPivot.forward * 5f;
+        // Built from the free-orbit yaw/pitch rather than the player's transform, so the camera can
+        // swing all the way around the character without the character itself turning to match.
+        Quaternion camRot = Quaternion.Euler(cameraPitch, cameraYaw, 0f);
+        Vector3 pivotWorldPos = transform.position + Vector3.up * (eyeHeight + thirdPersonHeight);
+        Vector3 desiredCamPos = pivotWorldPos + camRot * new Vector3(0f, 0f, -thirdPersonDistance);
+        Vector3 aimPoint = pivotWorldPos + camRot * Vector3.forward * 5f;
 
-        Vector3 rayStart = cameraPivot.position;
+        Vector3 rayStart = pivotWorldPos;
         Vector3 dir = desiredCamPos - rayStart;
         float desiredDist = dir.magnitude;
         Vector3 dirNorm = dir.normalized;

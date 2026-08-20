@@ -53,6 +53,7 @@ public class LevelBuilder : MonoBehaviour
     int depth;
     bool[,] isWall;
     Vector2Int playerSpawnCell;
+    public Vector2Int PlayerSpawnCell => playerSpawnCell;
     List<Vector2Int> ghostSpawnCells;
     List<Vector2Int> powerPelletCells;
     List<Vector2Int> staminaPelletCells;
@@ -514,15 +515,15 @@ public class LevelBuilder : MonoBehaviour
         for (int i = 0; i < ghostSpawnCells.Count; i++)
         {
             Color c = ghostColors[i % ghostColors.Length];
-            Ghost ghost = CreateGhostAt(ghostSpawnCells[i], c, ghostsRoot.transform);
+            Ghost ghost = CreateGhostAt(ghostSpawnCells[i], c, ghostsRoot.transform, i % 4);
             ghost.personality = i % 4;
             ghost.scatterCell = ghostSpawnCells[(i + ghostSpawnCells.Count / 2) % ghostSpawnCells.Count];
         }
     }
 
     // Used both for normal ghost spawns and for a ceiling ghost that has just dropped onto the floor.
-    // Size/collider/movement defaults all live on the Ghost prefab now — only the per-spawn color varies here.
-    Ghost CreateGhostAt(Vector2Int cell, Color color, Transform parent)
+    // Size/collider/movement defaults all live on the Ghost prefab now — only the per-spawn color/model vary here.
+    Ghost CreateGhostAt(Vector2Int cell, Color color, Transform parent, int modelIndex)
     {
         Vector3 basePos = MazeGrid.CellToWorld(cell.x, cell.y);
         Vector3 pos = new Vector3(basePos.x, GhostRestY, basePos.z);
@@ -530,42 +531,10 @@ public class LevelBuilder : MonoBehaviour
         g.name = "Ghost";
 
         Ghost ghost = g.GetComponent<Ghost>();
-        Renderer rend = ghost.bodyRenderer != null ? ghost.bodyRenderer : g.GetComponentInChildren<Renderer>();
-        Material mat = new Material(rend.sharedMaterial);
-        mat.color = color;
-        if (mat.HasProperty("_EmissionColor")) mat.SetColor("_EmissionColor", color * 0.6f);
-        rend.material = mat;
-
-        ghost.bodyRenderer = rend;
+        ghost.modelIndex = ((modelIndex % 4) + 4) % 4;
         ghost.normalColor = color;
+        ghost.UpdateVisual(); // reflects modelIndex immediately, including in edit-mode preview (Start() hasn't run yet)
         return ghost;
-    }
-
-    // Called by CeilingGhost once it lands on the player's location.
-    public void SpawnGroundGhostAt(Vector3 pos, Color color)
-    {
-        Transform parent = ghostsRoot != null ? ghostsRoot.transform : transform;
-        Vector2Int cell = MazeGrid.WorldToCell(pos);
-        Ghost ghost = CreateGhostAt(cell, color, parent);
-        ghost.personality = 0; // fell right on top of the player — go straight for them
-        ghost.scatterCell = playerSpawnCell;
-        ghost.fromCeiling = true; // if it loses the player, it should climb back up rather than wander
-    }
-
-    // Called by Ghost when a ceiling-dropped ghost gives up the chase — the reverse of
-    // SpawnGroundGhostAt. Spawns at ground level and rises to the ceiling (InitRising), mirroring
-    // the drop animation instead of just popping into place.
-    public void SpawnCeilingGhostAt(Vector3 groundPos, Color color)
-    {
-        Transform parent = ghostsRoot != null ? ghostsRoot.transform : transform;
-
-        GameObject g = Instantiate(ceilingGhostPrefab, groundPos, Quaternion.Euler(180f, 0f, 0f), parent);
-        g.name = "CeilingGhost_Returned";
-
-        CeilingGhost cg = g.GetComponent<CeilingGhost>();
-        cg.groundHeight = GhostRestY;
-        cg.color = color;
-        cg.InitRising(wallHeight);
     }
 
     void SpawnCeilingGhosts(int count)

@@ -21,12 +21,15 @@ public class Ghost : MonoBehaviour
     // inertia instead of a zero-turn-radius homing lock, so a well-timed sidestep in a dead end can
     // actually create a gap to slip through instead of the ghost re-aiming perfectly every frame.
     public float directChaseSmoothTime = 0.12f;
+    // How fast the ghost visually turns to face the direction it's currently moving/chasing in
+    // (degrees/sec). Independent of movement speed so a slow ghost still turns crisply.
+    public float turnSpeed = 540f;
     // How far the ghost can "see" the player (horizontal distance) before it starts chasing at all.
     public float visionRange = 10f;
     // Once the player leaves visionRange, the ghost keeps chasing from memory for this long before
     // actually giving up and wandering off — so briefly ducking out of range isn't an instant reprieve.
     public float chaseMemoryDuration = 3f;
-    // Set true only for ghosts created by a CeilingGhost landing (see LevelBuilder.SpawnGroundGhostAt).
+    // Set true only for the composite ceiling-ghost prefab once it lands (see CeilingGhost.LandAndBecomeGhost).
     // When one of these gives up the chase, it climbs back to the ceiling instead of wandering the
     // floor forever — mirrors how it got there in the first place.
     public bool fromCeiling;
@@ -39,11 +42,22 @@ public class Ghost : MonoBehaviour
     public Color normalColor = Color.red;
     public Color vulnerableColor = new Color(0.2f, 0.4f, 1f);
 
+    // Baked into the Ghost prefab in the editor (NormalModel_0..3 + ScaredModel children, one
+    // per color) — swapped between on power mode instead of (or alongside) the plain color tint
+    // below. modelIndex picks which NormalModel child is the active one for this ghost.
+    public GameObject[] normalModelInstances;
+    public GameObject scaredModelInstance;
+    public int modelIndex;
+
     static readonly Vector2Int[] Dirs = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
 
     Vector2Int currentCell;
     Vector2Int moveDir = Vector2Int.zero;
     Vector3 targetWorldPos;
+    // MazeGrid.CellToWorld always returns y=0 (it only tracks the horizontal grid) — every grid
+    // target below is re-anchored to this instead, so the ghost doesn't gradually sink to floor
+    // level as Vector3.MoveTowards pulls its Y toward each cell-center target's y=0 over time.
+    float restY;
     Transform player;
     bool justTeleported;
     bool wasInPlayerCell;
@@ -61,10 +75,28 @@ public class Ghost : MonoBehaviour
         }
     }
 
-    void Start()
+void Start()
     {
+        Activate();
+
+        if (GameManager.Instance != null)
+        {
+            GameManager.Instance.OnPowerModeStart += HandlePowerModeStart;
+            GameManager.Instance.OnPowerModeEnd += UpdateVisual;
+        }
+    }
+
+    // (Re)initializes movement/vision state from the current position and picks a first direction.
+    // Start() calls this once on a freshly spawned ghost. CeilingGhost.LandAndBecomeGhost() also
+    // calls it directly on the shared composite object, since re-enabling this component doesn't
+    // re-run Start() on a GameObject that has already run it once before (e.g. a ghost that already
+    // landed here previously, climbed back up, and has now dropped again).
+    public void Activate()
+    {
+        restY = transform.position.y;
         currentCell = MazeGrid.WorldToCell(transform.position);
         targetWorldPos = transform.position;
+        moveDir = Vector2Int.zero;
 
         AcquirePlayerIfNeeded();
         // Otherwise a ghost spawned right next to the player would still wander for a moment before
@@ -72,12 +104,6 @@ public class Ghost : MonoBehaviour
         if (player != null && HorizontalDistance(transform.position, player.position) <= visionRange)
             lastSeenPlayerTime = Time.time;
         PickNewDirection();
-
-        if (GameManager.Instance != null)
-        {
-            GameManager.Instance.OnPowerModeStart += HandlePowerModeStart;
-            GameManager.Instance.OnPowerModeEnd += UpdateVisual;
-        }
         UpdateVisual();
     }
 
@@ -101,17 +127,37 @@ public class Ghost : MonoBehaviour
         if (p != null) player = p.transform;
     }
 
-    void UpdateVisual()
+    public void UpdateVisual()
     {
-        if (bodyRenderer == null) return;
+        // Disabled while this is a composite ceiling-ghost object hanging on the ceiling (CeilingGhost
+        // owns the visual then) — without this guard, a power pellet eaten mid-patrol would toggle
+        // this ghost's model children off via the OnPowerModeStart/OnPowerModeEnd subscriptions below,
+        // even though this component isn't the one currently controlling the object.
+        if (!enabled) return;
+
         bool vulnerable = GameManager.Instance != null && GameManager.Instance.PowerModeActive;
+
+        if ((normalModelInstances != null && normalModelInstances.Length > 0) || scaredModelInstance != null)
+        {
+            // Real models take over entirely — swap which one is active instead of tinting colors.
+            if (normalModelInstances != null)
+            {
+                for (int i = 0; i < normalModelInstances.Length; i++)
+                    if (normalModelInstances[i] != null)
+                        normalModelInstances[i].SetActive(!vulnerable && i == modelIndex);
+            }
+            if (scaredModelInstance != null) scaredModelInstance.SetActive(vulnerable);
+            return;
+        }
+
+        if (bodyRenderer == null) return;
         Color c = vulnerable ? vulnerableColor : normalColor;
         bodyRenderer.material.color = c;
         if (bodyRenderer.material.HasProperty("_EmissionColor"))
             bodyRenderer.material.SetColor("_EmissionColor", c * (vulnerable ? 1.2f : 0.6f));
     }
 
-    void Update()
+void Update()
     {
         if (GameManager.Instance == null || GameManager.Instance.State != GameManager.GameState.Playing)
             return;
@@ -135,10 +181,12 @@ public class Ghost : MonoBehaviour
         bool inPlayerCell = !vulnerable && player != null
             && MazeGrid.WorldToCell(transform.position) == MazeGrid.WorldToCell(player.position);
 
+        Vector3 faceDir;
         if (inPlayerCell)
         {
             if (!wasInPlayerCell) directChaseVelocity = Vector3.zero;
             Vector3 direct = new Vector3(player.position.x, transform.position.y, player.position.z);
+            faceDir = direct - transform.position;
             transform.position = Vector3.SmoothDamp(transform.position, direct, ref directChaseVelocity, directChaseSmoothTime, speed);
         }
         else
@@ -150,6 +198,7 @@ public class Ghost : MonoBehaviour
                 PickNewDirection();
             }
 
+            faceDir = targetWorldPos - transform.position;
             transform.position = Vector3.MoveTowards(transform.position, targetWorldPos, speed * Time.deltaTime);
 
             if (Vector3.Distance(transform.position, targetWorldPos) < 0.05f)
@@ -159,6 +208,16 @@ public class Ghost : MonoBehaviour
             }
         }
         wasInPlayerCell = inPlayerCell;
+
+        // Face whichever way we're actually heading this frame — chase target when beelining
+        // through the player's own cell, otherwise the next grid cell — so the model visibly turns
+        // to look where it's going instead of always facing its spawn direction.
+        faceDir.y = 0f;
+        if (faceDir.sqrMagnitude > 0.0001f)
+        {
+            Quaternion targetRot = Quaternion.LookRotation(faceDir.normalized, Vector3.up);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, turnSpeed * Time.deltaTime);
+        }
 
         CheckPlayerContact();
     }
@@ -269,7 +328,8 @@ public class Ghost : MonoBehaviour
         {
             Vector2Int next = path[1];
             moveDir = next - currentCell;
-            targetWorldPos = MazeGrid.CellToWorld(next.x, next.y);
+            Vector3 nextWorld = MazeGrid.CellToWorld(next.x, next.y);
+            targetWorldPos = new Vector3(nextWorld.x, restY, nextWorld.z);
             return;
         }
 
@@ -294,7 +354,8 @@ public class Ghost : MonoBehaviour
         }
         moveDir = chosen;
         Vector2Int targetCell = currentCell + chosen;
-        targetWorldPos = MazeGrid.CellToWorld(targetCell.x, targetCell.y);
+        Vector3 fleeWorld = MazeGrid.CellToWorld(targetCell.x, targetCell.y);
+        targetWorldPos = new Vector3(fleeWorld.x, restY, fleeWorld.z);
     }
 
     void Wander()
@@ -304,7 +365,8 @@ public class Ghost : MonoBehaviour
         Vector2Int chosen = options[Random.Range(0, options.Count)];
         moveDir = chosen;
         Vector2Int targetCell = currentCell + chosen;
-        targetWorldPos = MazeGrid.CellToWorld(targetCell.x, targetCell.y);
+        Vector3 wanderWorld = MazeGrid.CellToWorld(targetCell.x, targetCell.y);
+        targetWorldPos = new Vector3(wanderWorld.x, restY, wanderWorld.z);
     }
 
     List<Vector2Int> ValidOptions(bool allowReverse = false)
@@ -327,19 +389,27 @@ public class Ghost : MonoBehaviour
     }
 
     // A ghost that dropped from the ceiling and then lost the player climbs back up instead of
-    // wandering the floor forever, mirroring how it got down here in the first place.
+    // wandering the floor forever, mirroring how it got down here in the first place. The composite
+    // prefab keeps the same GameObject the whole time — this just hands control back to the
+    // CeilingGhost component that's been sitting disabled since it landed.
     void ReturnToCeiling()
     {
+        CeilingGhost cg = GetComponent<CeilingGhost>();
         LevelBuilder lb = FindObjectOfType<LevelBuilder>();
-        if (lb != null) lb.SpawnCeilingGhostAt(transform.position, normalColor);
-        Destroy(gameObject);
+        float ceilingHeight = lb != null ? lb.wallHeight : 3.5f;
+
+        enabled = false; // stop ground-chase logic; CeilingGhost takes back over
+        transform.rotation = Quaternion.Euler(180f, 0f, 0f); // hang upside-down again while patrolling
+        cg.color = normalColor;
+        cg.enabled = true;
+        cg.InitRising(ceilingHeight);
     }
 
     void TeleportToRandomSpawn()
     {
         if (MazeGrid.openCells == null || MazeGrid.openCells.Count == 0) return;
         Vector3 pos = MazeGrid.openCells[Random.Range(0, MazeGrid.openCells.Count)];
-        transform.position = new Vector3(pos.x, transform.position.y, pos.z);
+        transform.position = new Vector3(pos.x, restY, pos.z);
         currentCell = MazeGrid.WorldToCell(pos);
         targetWorldPos = transform.position;
         moveDir = Vector2Int.zero;

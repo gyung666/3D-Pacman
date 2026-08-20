@@ -17,6 +17,9 @@ public class CeilingGhost : MonoBehaviour
     public Renderer bodyRenderer;
     public Color color = new Color(0.35f, 0.05f, 0.55f);
 
+    // Assigned by LevelBuilder.AttachVisualModel when a real ceiling-ghost model is configured.
+    public GameObject visualModelInstance;
+
     enum Phase { Patrol, Dropping, Rising, Done }
     Phase phase = Phase.Patrol;
 
@@ -127,12 +130,24 @@ public class CeilingGhost : MonoBehaviour
         dropStartPos = transform.position;
     }
 
+// The composite prefab carries both this script and a (normally disabled) Ghost script sharing
+    // the same visual model — landing just hands control from one to the other on the same
+    // GameObject instead of destroying this and spawning a plain colored Ghost elsewhere.
     void LandAndBecomeGhost()
     {
         phase = Phase.Done;
+        transform.rotation = Quaternion.identity; // stand upright instead of hanging upside-down
+
+        Ghost ghost = GetComponent<Ghost>();
         LevelBuilder lb = FindObjectOfType<LevelBuilder>();
-        if (lb != null) lb.SpawnGroundGhostAt(transform.position, color);
-        Destroy(gameObject);
+        ghost.personality = 0; // fell right on top of the player — go straight for them
+        ghost.normalColor = color;
+        if (lb != null) ghost.scatterCell = lb.PlayerSpawnCell;
+        ghost.fromCeiling = true; // if it loses the player, it climbs back up instead of wandering
+
+        enabled = false; // stop ceiling-patrol logic; Ghost takes over from here
+        ghost.enabled = true;
+        ghost.Activate();
     }
 
     void PickWanderDirection()
