@@ -9,6 +9,12 @@ public class CeilingGhost : MonoBehaviour
     public float dropDuration = 0.5f;
     public float ceilingClearance = 0.6f;
     public float groundHeight = 1f;
+    // How fast the model visually turns to face its crawl direction (degrees/sec) — same idea as
+    // Ghost.turnSpeed, just also accounting for this thing hanging upside-down on the ceiling.
+    public float turnSpeed = 540f;
+    // Spin rate while falling (degrees/sec) — at the default dropDuration=0.5s this is 3 full spins,
+    // so it visibly reads as a spinning hurricane kick rather than a single held kick pose.
+    public float dropSpinSpeed = 2160f;
     // Public (and so serialized) on purpose: this used to be a private field set only via Init() at
     // spawn time, which meant it silently reset to 0 (dropping the ghost to the floor) whenever Play
     // mode reused an already-generated maze from the scene instead of spawning it fresh.
@@ -19,6 +25,11 @@ public class CeilingGhost : MonoBehaviour
 
     // Assigned by LevelBuilder.AttachVisualModel when a real ceiling-ghost model is configured.
     public GameObject visualModelInstance;
+
+    // Drives the Crawl/Kick blend on visualModelInstance's Animator (RivetedMetalMonster controller,
+    // "Attacking" bool). Shared with the Ghost component on this same object, which keeps it true
+    // for the whole ground chase and flips it back off in Ghost.ReturnToCeiling().
+    public Animator animator;
 
     enum Phase { Patrol, Dropping, Rising, Done }
     Phase phase = Phase.Patrol;
@@ -49,11 +60,13 @@ public class CeilingGhost : MonoBehaviour
         dropTimer = 0f;
         dropStartPos = transform.position;
         targetWorldPos = new Vector3(transform.position.x, CeilingY, transform.position.z);
+        if (animator != null) animator.SetBool("Attacking", false); // back to crawling once it's climbing back up
     }
 
     void Start()
     {
         AcquirePlayerIfNeeded();
+        if (animator != null) animator.SetBool("Attacking", false); // spawns patrolling, not attacking
         if (phase == Phase.Rising) return; // InitRising() already set up currentCell/targetWorldPos
 
         currentCell = MazeGrid.WorldToCell(transform.position);
@@ -82,6 +95,7 @@ public class CeilingGhost : MonoBehaviour
                 ? 1f + GameManager.Instance.PelletProgress * 0.6f
                 : 1f;
             transform.position = Vector3.MoveTowards(transform.position, targetWorldPos, patrolSpeed * berserk * Time.deltaTime);
+            FaceDirection(targetWorldPos - transform.position);
             if (Vector3.Distance(transform.position, targetWorldPos) < 0.05f)
             {
                 currentCell = MazeGrid.WorldToCell(targetWorldPos);
@@ -99,6 +113,10 @@ public class CeilingGhost : MonoBehaviour
             float t = Mathf.Clamp01(dropTimer / dropDuration);
             Vector3 dropEndPos = new Vector3(player.position.x, groundHeight, player.position.z);
             transform.position = Vector3.Lerp(dropStartPos, dropEndPos, t);
+            // Spin around the vertical axis while falling — a real hurricane kick, not just a held
+            // kick pose. LandAndBecomeGhost() snaps rotation back to upright the moment it lands, so
+            // there's no need to un-spin or settle on any particular facing first.
+            transform.Rotate(Vector3.up, dropSpinSpeed * Time.deltaTime, Space.World);
             if (t >= 1f) LandAndBecomeGhost();
         }
         else if (phase == Phase.Rising)
@@ -115,6 +133,17 @@ public class CeilingGhost : MonoBehaviour
         }
     }
 
+    // Turns to face the given horizontal direction while keeping the upside-down "belly against the
+    // ceiling" hang — that's just LookRotation with "up" pointing at world-down instead of world-up,
+    // rather than the usual flip-then-yaw composition.
+    void FaceDirection(Vector3 dir)
+    {
+        dir.y = 0f;
+        if (dir.sqrMagnitude < 0.0001f) return;
+        Quaternion targetRot = Quaternion.LookRotation(dir.normalized, Vector3.down);
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, turnSpeed * Time.deltaTime);
+    }
+
     bool IsAlignedAbovePlayer()
     {
         // Cell-based rather than a raw distance check: a distance threshold missed players who
@@ -128,6 +157,11 @@ public class CeilingGhost : MonoBehaviour
         phase = Phase.Dropping;
         dropTimer = 0f;
         dropStartPos = transform.position;
+        // Flip right-side up immediately, instead of spinning the world-Y axis while still hanging
+        // upside-down from the ceiling-crawl pose — that combination reads as tumbling backwards
+        // rather than a clean spinning kick.
+        transform.rotation = Quaternion.identity;
+        if (animator != null) animator.SetBool("Attacking", true); // hurricane-kick down onto the player
     }
 
 // The composite prefab carries both this script and a (normally disabled) Ghost script sharing

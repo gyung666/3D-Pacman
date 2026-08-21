@@ -73,3 +73,6 @@ crashlytics-build.properties
 # Temporary auto-generated Android Assets
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# MCP-driven debug/diagnostic screenshots taken during editor sessions (not game assets)
+/[Aa]ssets/[Ss]creenshots/

@@ -38,6 +38,13 @@ public class Ghost : MonoBehaviour
     // charged sprint can still outrun a berserk ghost.
     public float maxBerserkSpeedBoost = 0.5f;
 
+    // Ghosts closer together than this (horizontal distance) get gently pushed apart. Applied as a
+    // cosmetic nudge AFTER the chase/path movement above, never by blocking or delaying it — an
+    // earlier "yield to nearby ghosts" system worked the other way (skipping movement outright) and
+    // ended up stalling ghosts mid-chase, which is why it was removed entirely (see PROJECT_NOTES.md).
+    public float separationRadius = 1.1f;
+    public float separationStrength = 2.5f;
+
     public Renderer bodyRenderer;
     public Color normalColor = Color.red;
     public Color vulnerableColor = new Color(0.2f, 0.4f, 1f);
@@ -50,6 +57,12 @@ public class Ghost : MonoBehaviour
     public int modelIndex;
 
     static readonly Vector2Int[] Dirs = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
+
+    // Every currently-active (enabled) ground-chasing Ghost, for the separation nudge below. A
+    // ceiling-ghost's composite Ghost component only joins this list once it lands and is enabled —
+    // while it's still patrolling the ceiling as a CeilingGhost, this component is disabled and
+    // correctly excluded.
+    static readonly List<Ghost> activeGhosts = new List<Ghost>();
 
     Vector2Int currentCell;
     Vector2Int moveDir = Vector2Int.zero;
@@ -65,6 +78,16 @@ public class Ghost : MonoBehaviour
     float lastSeenPlayerTime = -999f;
 
     bool HasRecentlySeenPlayer => Time.time - lastSeenPlayerTime <= chaseMemoryDuration;
+
+    void OnEnable()
+    {
+        if (!activeGhosts.Contains(this)) activeGhosts.Add(this);
+    }
+
+    void OnDisable()
+    {
+        activeGhosts.Remove(this);
+    }
 
     void OnDestroy()
     {
@@ -140,13 +163,18 @@ void Start()
         if ((normalModelInstances != null && normalModelInstances.Length > 0) || scaredModelInstance != null)
         {
             // Real models take over entirely — swap which one is active instead of tinting colors.
+            // If there's no scared variant (e.g. the ceiling-ghost monster model), keep showing the
+            // normal model during power mode instead of hiding it with nothing to replace it —
+            // otherwise the ghost goes fully invisible (while still very much alive) the moment
+            // power mode starts.
+            bool hasScaredModel = scaredModelInstance != null;
             if (normalModelInstances != null)
             {
                 for (int i = 0; i < normalModelInstances.Length; i++)
                     if (normalModelInstances[i] != null)
-                        normalModelInstances[i].SetActive(!vulnerable && i == modelIndex);
+                        normalModelInstances[i].SetActive(i == modelIndex && (!vulnerable || !hasScaredModel));
             }
-            if (scaredModelInstance != null) scaredModelInstance.SetActive(vulnerable);
+            if (hasScaredModel) scaredModelInstance.SetActive(vulnerable);
             return;
         }
 
@@ -219,7 +247,42 @@ void Update()
             transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, turnSpeed * Time.deltaTime);
         }
 
+        SeparateFromOtherGhosts();
         CheckPlayerContact();
+    }
+
+    // Gently pushes this ghost away from other ghosts standing too close, so a cluster (e.g. several
+    // converging on the player at once) visibly spreads out instead of stacking on the same spot.
+    // Purely cosmetic and additive on top of whatever position the chase/path logic above already
+    // picked — it never skips or delays a ghost's own movement (that's what the old, removed
+    // yield-based system got wrong; see PROJECT_NOTES.md).
+    void SeparateFromOtherGhosts()
+    {
+        Vector3 push = Vector3.zero;
+        for (int i = 0; i < activeGhosts.Count; i++)
+        {
+            Ghost other = activeGhosts[i];
+            if (other == this) continue;
+
+            Vector3 delta = transform.position - other.transform.position;
+            delta.y = 0f;
+            float dist = delta.magnitude;
+            if (dist >= separationRadius) continue;
+
+            Vector3 dir;
+            if (dist > 0.001f)
+            {
+                dir = delta / dist;
+            }
+            else
+            {
+                Vector2 r = Random.insideUnitCircle.normalized;
+                dir = new Vector3(r.x, 0f, r.y);
+            }
+            push += dir * (1f - dist / separationRadius);
+        }
+        if (push.sqrMagnitude > 0.0001f)
+            transform.position += push * separationStrength * Time.deltaTime;
     }
 
     void CheckPlayerContact()
@@ -402,7 +465,7 @@ void Update()
         transform.rotation = Quaternion.Euler(180f, 0f, 0f); // hang upside-down again while patrolling
         cg.color = normalColor;
         cg.enabled = true;
-        cg.InitRising(ceilingHeight);
+        cg.InitRising(ceilingHeight); // also resets the Animator back to Crawl
     }
 
     void TeleportToRandomSpawn()
