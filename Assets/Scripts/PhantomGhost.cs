@@ -1,0 +1,176 @@
+using UnityEngine;
+
+// A ghost that ignores maze walls completely, both while patrolling and while chasing - unlike
+// Ghost.cs, which always moves along MazeGrid's walkable-cell graph. Kept as its own component
+// instead of a flag on Ghost because every steering decision in Ghost.cs (PickNewDirection, Wander,
+// FleeFrom, the whole path-following Update loop) is built around that walkable grid; bypassing it
+// would mean rewriting most of Ghost.cs's movement anyway, so a separate, much simpler component
+// was less risky than threading a "canPassThroughWalls" special case through code that wasn't
+// designed for it.
+public class PhantomGhost : MonoBehaviour
+{
+    public float moveSpeed = 2f;
+    public float fleeSpeedMultiplier = 0.85f;
+    public float catchRadius = 0.9f;
+    // Same purpose as Ghost.catchGraceDuration: a spawn that lands with ~0 distance to the player
+    // (or a player that walks into a spawn point) gets a moment to react instead of an instant catch.
+    public float catchGraceDuration = 0.4f;
+    float catchGraceTimer;
+
+    // How fast the ghost visually turns to face its current heading (deg/sec).
+    public float turnSpeed = 540f;
+    // How far the ghost can "see" the player (horizontal distance) before it starts chasing.
+    public float visionRange = 10f;
+    // Once the player leaves visionRange, keep chasing from memory this long before giving up.
+    public float chaseMemoryDuration = 3f;
+
+    // How often (seconds) an aimlessly wandering phantom rolls a fresh random heading. Short enough
+    // that it still looks alive, long enough that it doesn't visibly jitter between directions.
+    public float wanderRedirectInterval = 2.5f;
+    float wanderRedirectTimer;
+
+    // World-space rectangle (XZ) the phantom wanders/chases/flees within. It ignores every interior
+    // wall on purpose, but still needs an edge to bounce off of instead of drifting out past the
+    // maze's outer boundary into the void - set once per stage by LevelBuilder.SpawnPhantomGhosts,
+    // since the maze footprint is a different size every stage.
+    public Vector2 minBounds;
+    public Vector2 maxBounds;
+
+    Vector3 moveDir;
+    float restY;
+    Transform player;
+    bool justTeleported;
+    float lastSeenPlayerTime = -999f;
+
+    bool HasRecentlySeenPlayer => Time.time - lastSeenPlayerTime <= chaseMemoryDuration;
+
+    void Start()
+    {
+        Activate();
+    }
+
+    public void Activate()
+    {
+        catchGraceTimer = catchGraceDuration;
+        restY = transform.position.y;
+        AcquirePlayerIfNeeded();
+        PickRandomDirection();
+    }
+
+    // Defensive, mirrors Ghost.cs: repairs a missing/destroyed player reference instead of leaving
+    // the phantom wandering forever.
+    void AcquirePlayerIfNeeded()
+    {
+        if (player != null) return;
+        GameObject p = GameObject.FindGameObjectWithTag("Player");
+        if (p != null) player = p.transform;
+    }
+
+    void Update()
+    {
+        if (GameManager.Instance == null || GameManager.Instance.State != GameManager.GameState.Playing)
+            return;
+
+        if (catchGraceTimer > 0f) catchGraceTimer -= Time.deltaTime;
+
+        AcquirePlayerIfNeeded();
+
+        if (player != null && HorizontalDistance(transform.position, player.position) <= visionRange)
+            lastSeenPlayerTime = Time.time;
+
+        bool vulnerable = GameManager.Instance.PowerModeActive;
+        float speed = moveSpeed * (vulnerable ? fleeSpeedMultiplier : 1f);
+
+        if (vulnerable)
+        {
+            // Flee straight away from the player - no pathfinding needed since walls aren't an
+            // obstacle in either direction anyway.
+            Vector3 away = player != null ? transform.position - player.position : moveDir;
+            away.y = 0f;
+            if (away.sqrMagnitude > 0.0001f) moveDir = away.normalized;
+        }
+        else if (HasRecentlySeenPlayer && player != null)
+        {
+            // The whole point of this ghost: a dead-straight line at the player, through anything
+            // in between.
+            Vector3 toPlayer = player.position - transform.position;
+            toPlayer.y = 0f;
+            if (toPlayer.sqrMagnitude > 0.0001f) moveDir = toPlayer.normalized;
+        }
+        else
+        {
+            wanderRedirectTimer -= Time.deltaTime;
+            if (wanderRedirectTimer <= 0f) PickRandomDirection();
+        }
+
+        transform.position += moveDir * speed * Time.deltaTime;
+        BounceOffBounds();
+        // MoveTowards/+= above only ever touches X/Z - re-pin Y every frame so it can't drift.
+        transform.position = new Vector3(transform.position.x, restY, transform.position.z);
+
+        if (moveDir.sqrMagnitude > 0.0001f)
+        {
+            Quaternion targetRot = Quaternion.LookRotation(moveDir, Vector3.up);
+            transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, turnSpeed * Time.deltaTime);
+        }
+
+        CheckPlayerContact();
+    }
+
+    void PickRandomDirection()
+    {
+        Vector2 r = Random.insideUnitCircle.normalized;
+        moveDir = new Vector3(r.x, 0f, r.y);
+        wanderRedirectTimer = wanderRedirectInterval;
+    }
+
+    // Reflects off minBounds/maxBounds like a ball off a wall, since the phantom otherwise has no
+    // concept of "outside the maze" - it never checks individual wall colliders.
+    void BounceOffBounds()
+    {
+        Vector3 pos = transform.position;
+        if (pos.x < minBounds.x) { pos.x = minBounds.x; moveDir.x = Mathf.Abs(moveDir.x); }
+        else if (pos.x > maxBounds.x) { pos.x = maxBounds.x; moveDir.x = -Mathf.Abs(moveDir.x); }
+        if (pos.z < minBounds.y) { pos.z = minBounds.y; moveDir.z = Mathf.Abs(moveDir.z); }
+        else if (pos.z > maxBounds.y) { pos.z = maxBounds.y; moveDir.z = -Mathf.Abs(moveDir.z); }
+        transform.position = pos;
+    }
+
+    void CheckPlayerContact()
+    {
+        if (player == null) return;
+        if (catchGraceTimer > 0f) return;
+        float dist = HorizontalDistance(transform.position, player.position);
+        if (dist > catchRadius)
+        {
+            justTeleported = false;
+            return;
+        }
+        if (justTeleported) return;
+
+        if (GameManager.Instance.PowerModeActive)
+        {
+            TeleportToRandomSpawn();
+            justTeleported = true;
+        }
+        else
+        {
+            GameManager.Instance.PlayerCaughtByGhost();
+        }
+    }
+
+    static float HorizontalDistance(Vector3 a, Vector3 b)
+    {
+        float dx = a.x - b.x;
+        float dz = a.z - b.z;
+        return Mathf.Sqrt(dx * dx + dz * dz);
+    }
+
+    void TeleportToRandomSpawn()
+    {
+        if (MazeGrid.openCells == null || MazeGrid.openCells.Count == 0) return;
+        Vector3 pos = MazeGrid.openCells[Random.Range(0, MazeGrid.openCells.Count)];
+        transform.position = new Vector3(pos.x, restY, pos.z);
+        PickRandomDirection();
+    }
+}

@@ -9,6 +9,12 @@ public class CeilingGhost : MonoBehaviour
     public float dropDuration = 0.5f;
     public float ceilingClearance = 0.6f;
     public float groundHeight = 1f;
+    // The visual model's local position is authored/calibrated for the ceiling-hanging patrol pose
+    // (see PROJECT_NOTES - it was tuned by measuring the model's actual bounds while hanging).
+    // Ghost.cs temporarily overrides this every frame during the ground chase (to keep the feet
+    // pinned to the floor despite the Kick animation's varying deformation) - this is what that
+    // override gets reset back to once it climbs back to the ceiling.
+    Vector3 patrolModelLocalPosition;
     // How fast the model visually turns to face its crawl direction (degrees/sec) — same idea as
     // Ghost.turnSpeed, just also accounting for this thing hanging upside-down on the ceiling.
     public float turnSpeed = 540f;
@@ -61,10 +67,13 @@ public class CeilingGhost : MonoBehaviour
         dropStartPos = transform.position;
         targetWorldPos = new Vector3(transform.position.x, CeilingY, transform.position.z);
         if (animator != null) animator.SetBool("Attacking", false); // back to crawling once it's climbing back up
+        // Undo the ground-chase drop/freeze so it hangs correctly calibrated again once patrolling.
+        if (visualModelInstance != null) visualModelInstance.transform.localPosition = patrolModelLocalPosition;
     }
 
     void Start()
     {
+        if (visualModelInstance != null) patrolModelLocalPosition = visualModelInstance.transform.localPosition;
         AcquirePlayerIfNeeded();
         if (animator != null) animator.SetBool("Attacking", false); // spawns patrolling, not attacking
         if (phase == Phase.Rising) return; // InitRising() already set up currentCell/targetWorldPos
@@ -171,6 +180,14 @@ public class CeilingGhost : MonoBehaviour
     {
         phase = Phase.Done;
         transform.rotation = Quaternion.identity; // stand upright instead of hanging upside-down
+        if (visualModelInstance != null) visualModelInstance.transform.localRotation = Quaternion.identity;
+
+        // The Kick clip keeps playing (and looping) through the whole ground chase - it badly
+        // deforms this model's poor Mixamo auto-rig (same root cause as the old Crawl-on-ceiling
+        // stretching bug, see PROJECT_NOTES), stretching the mesh by a different amount every
+        // frame depending on the pose. A single fixed vertical offset can't compensate for that -
+        // Ghost.cs re-measures the model's actual rendered bounds every frame instead and keeps its
+        // feet pinned to the floor regardless of how the animation is currently deforming it.
 
         Ghost ghost = GetComponent<Ghost>();
         LevelBuilder lb = FindObjectOfType<LevelBuilder>();

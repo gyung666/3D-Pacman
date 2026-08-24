@@ -15,6 +15,13 @@ public class Ghost : MonoBehaviour
     public float moveSpeed = 2f;
     public float fleeSpeedMultiplier = 0.85f;
     public float catchRadius = 0.9f;
+    // How long after Activate() this ghost ignores catch/teleport contact entirely. Exists because
+    // CeilingGhost.LandAndBecomeGhost() spawns this component in with zero distance to the player
+    // (it lands exactly on top of them) - without a grace window, the very next Update() saw
+    // dist=0 <= catchRadius and caught the player before they had a single frame to react. A normal
+    // stage-start spawn (already some distance away) is unaffected either way.
+    public float catchGraceDuration = 0.4f;
+    float catchGraceTimer;
     // Berserk only kicks in from this stage onward (see maxBerserkSpeedBoost below).
     public int berserkStartStage = 4;
     // Smoothing time for the close-quarters direct chase below — gives the ghost a bit of turning
@@ -33,6 +40,15 @@ public class Ghost : MonoBehaviour
     // When one of these gives up the chase, it climbs back to the ceiling instead of wandering the
     // floor forever — mirrors how it got there in the first place.
     public bool fromCeiling;
+    // Keeps the hurricane-kick spin going (around the model's own local up-axis) for as long as a
+    // ceiling-dropped ghost is chasing on the ground, instead of the spin stopping the instant it
+    // lands - applied to the visual model only, never to this transform, so it doesn't fight the
+    // turn-to-face-movement rotation below.
+    public float groundSpinSpeed = 900f;
+    // World Y the model's lowest rendered point should sit at while ground-chasing (matches
+    // LevelBuilder's floor top surface, which is always exactly y=0 regardless of stage size).
+    public float groundFootTargetY = 0f;
+    SkinnedMeshRenderer fromCeilingModelRenderer;
     // As the player clears out pellets, ghosts get faster — up to this much extra speed
     // (as a fraction of moveSpeed) once every pellet is gone. Kept low enough that a fully
     // charged sprint can still outrun a berserk ghost.
@@ -116,6 +132,7 @@ void Start()
     // landed here previously, climbed back up, and has now dropped again).
     public void Activate()
     {
+        catchGraceTimer = catchGraceDuration;
         restY = transform.position.y;
         currentCell = MazeGrid.WorldToCell(transform.position);
         targetWorldPos = transform.position;
@@ -190,6 +207,8 @@ void Update()
         if (GameManager.Instance == null || GameManager.Instance.State != GameManager.GameState.Playing)
             return;
 
+        if (catchGraceTimer > 0f) catchGraceTimer -= Time.deltaTime;
+
         AcquirePlayerIfNeeded();
 
         if (player != null && HorizontalDistance(transform.position, player.position) <= visionRange)
@@ -247,6 +266,28 @@ void Update()
             transform.rotation = Quaternion.RotateTowards(transform.rotation, targetRot, turnSpeed * Time.deltaTime);
         }
 
+        if (fromCeiling && normalModelInstances != null && modelIndex < normalModelInstances.Length
+            && normalModelInstances[modelIndex] != null)
+        {
+            Transform model = normalModelInstances[modelIndex].transform;
+            model.Rotate(Vector3.up, groundSpinSpeed * Time.deltaTime, Space.Self);
+
+            // The Kick animation keeps playing (and looping) through the whole chase, and it
+            // deforms this model's poor auto-rig by a different amount every frame depending on
+            // the pose - a single fixed offset can't keep the feet on the floor (see
+            // PROJECT_NOTES). Re-measuring the actual rendered bounds each frame and nudging the
+            // model up/down to compensate works regardless of which pose it's currently mangled
+            // into. One frame of lag (this reads bounds from the previous frame's pose) is
+            // imperceptible at animation framerates.
+            if (fromCeilingModelRenderer == null)
+                fromCeilingModelRenderer = normalModelInstances[modelIndex].GetComponentInChildren<SkinnedMeshRenderer>();
+            if (fromCeilingModelRenderer != null)
+            {
+                float footY = fromCeilingModelRenderer.bounds.min.y;
+                model.position += Vector3.up * (groundFootTargetY - footY);
+            }
+        }
+
         SeparateFromOtherGhosts();
         CheckPlayerContact();
     }
@@ -288,6 +329,7 @@ void Update()
     void CheckPlayerContact()
     {
         if (player == null) return;
+        if (catchGraceTimer > 0f) return;
         // Horizontal-only on purpose: the ghost's capsule is positioned by its center (tall now
         // that it's bigger than the player), so a full 3D distance would count that height gap
         // against catchRadius and make contact nearly impossible even when standing on the same
@@ -463,7 +505,14 @@ void Update()
 
         enabled = false; // stop ground-chase logic; CeilingGhost takes back over
         transform.rotation = Quaternion.Euler(180f, 0f, 0f); // hang upside-down again while patrolling
+        // Undo the continuous ground-chase spin/foot-grounding so it doesn't climb back up still
+        // visibly tilted or displaced - CeilingGhost.InitRising() below restores the actual
+        // patrol-calibrated local position; this only needs to drop the stale renderer cache.
+        if (normalModelInstances != null && modelIndex < normalModelInstances.Length && normalModelInstances[modelIndex] != null)
+            normalModelInstances[modelIndex].transform.localRotation = Quaternion.identity;
+        fromCeilingModelRenderer = null;
         cg.color = normalColor;
+        if (cg.animator != null) cg.animator.enabled = true; // re-enable so Crawl (set below) actually plays
         cg.enabled = true;
         cg.InitRising(ceilingHeight); // also resets the Animator back to Crawl
     }

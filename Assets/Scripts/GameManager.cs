@@ -35,6 +35,10 @@ public class GameManager : MonoBehaviour
             return;
         }
         Instance = this;
+        // Without this, Unity throttles Time almost to a stop whenever the game window loses OS
+        // focus (e.g. alt-tabbing to take a screenshot) - ghosts/player look "frozen" until you
+        // click back into the window, even though nothing is actually broken.
+        Application.runInBackground = true;
     }
 
     void Update()

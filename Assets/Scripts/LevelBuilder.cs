@@ -15,11 +15,31 @@ public class LevelBuilder : MonoBehaviour
 
     public int baseGhostCount = 4; // stage 1; +1 ghost per stage after that
     public int baseCeilingGhostCount = 1; // stage 1; +1 every 2 stages (2, 4, 6, 8...)
+    // Kept rarer than the other two special-ability ghosts on purpose - a ghost that ignores every
+    // wall is a much bigger threat per-unit than one more normal chaser, so it ramps up slower
+    // (every 3 stages instead of every 1-2).
+    public int basePhantomGhostCount = 1; // stage 1; +1 every 3 stages (4, 7...)
 
     [Header("Prefabs (edit these directly for size/behavior)")]
     public GameObject playerPrefab;
     public GameObject ghostPrefab;
     public GameObject ceilingGhostPrefab;
+    public GameObject phantomGhostPrefab;
+
+    [Header("VARCO neon textures (optional - leave empty to keep the flat-color look)")]
+    public Texture2D wallNeonTexture;
+    public Texture2D floorNeonTexture;
+    public Texture2D ceilingNeonTexture;
+    // Multiplies the texture's own color for emission, so only the bright neon-line pixels bloom
+    // while the dark panel/tile pixels stay dark (texture_color * this, not a flat overlay).
+    public float wallEmissionStrength = 2.5f;
+    public float floorEmissionStrength = 2.5f;
+    public float ceilingEmissionStrength = 2.5f;
+    // How many times the floor/ceiling texture repeats per maze cell (cellSize world units). Floor
+    // and ceiling size change every stage, so this can't be baked into the texture's own UVs - it's
+    // reapplied whenever they're rebuilt (see BuildFloorWallsCeiling).
+    public float floorTileRepeatsPerCell = 1f;
+    public float ceilingTileRepeatsPerCell = 1f;
 
     // The ghost prefab's capsule is a standard Unity primitive, whose local mesh half-height is
     // always exactly 1 — multiplying by localScale.y gives the real half-height, so the ghost's
@@ -48,6 +68,7 @@ public class LevelBuilder : MonoBehaviour
     Material powerPelletMaterial;
     Material staminaPelletMaterial;
     bool materialsBuilt;
+    Mesh wallCubeMesh;
 
     int width;
     int depth;
@@ -116,12 +137,18 @@ public class LevelBuilder : MonoBehaviour
         wallMaterial = new Material(lit);
         wallMaterial.color = new Color(0.05f, 0.08f, 0.3f);
         wallMaterial.SetFloat("_Smoothness", 0.15f);
+        ApplyNeonTexture(wallMaterial, wallNeonTexture, wallEmissionStrength);
 
         floorMaterial = new Material(lit);
         floorMaterial.color = new Color(0.05f, 0.05f, 0.08f);
+        ApplyNeonTexture(floorMaterial, floorNeonTexture, floorEmissionStrength);
 
         ceilingMaterial = new Material(lit);
-        ceilingMaterial.color = new Color(0.03f, 0.03f, 0.05f);
+        // Tinted to match the wall/floor neon texture's own dark-navy background tone, so the
+        // ceiling reads as part of the same material palette instead of pure flat black even
+        // when no ceiling texture is assigned.
+        ceilingMaterial.color = new Color(0.06f, 0.075f, 0.12f);
+        ApplyNeonTexture(ceilingMaterial, ceilingNeonTexture, ceilingEmissionStrength);
         ceilingMaterial.SetFloat("_Smoothness", 0.05f);
 
         pelletMaterial = new Material(lit);
@@ -146,6 +173,50 @@ public class LevelBuilder : MonoBehaviour
         materialsBuilt = true;
     }
 
+    // Wires a texture as both base color and emission source, so the neon lines baked into the
+    // texture glow (feeding Bloom) while the dark background pixels stay dark - a flat emission
+    // color would wash out the whole surface instead of just the lines. No-op if texture is null,
+    // which keeps the original flat-color material untouched.
+    static void ApplyNeonTexture(Material mat, Texture2D texture, float emissionStrength)
+    {
+        if (texture == null) return;
+        mat.color = Color.white;
+        mat.SetTexture("_BaseMap", texture);
+        mat.EnableKeyword("_EMISSION");
+        mat.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+        mat.SetTexture("_EmissionMap", texture);
+        mat.SetColor("_EmissionColor", Color.white * emissionStrength);
+    }
+
+    // Unity's built-in Cube primitive has one quirk: of its 4 side faces, the one facing -Z comes
+    // with its V texture coordinate flipped relative to the other three (+Z, +X, -X) - confirmed by
+    // dumping the mesh's vertices/normals/uv directly. Invisible for a flat color, but with a wall
+    // texture that has an asymmetric vertical design (e.g. one stripe near the top, a different
+    // stripe pattern lower down), every wall whose visible face happens to point -Z shows that
+    // pattern upside-down relative to its neighbors - most obvious at corners, where two
+    // differently-facing walls meet and their stripes visibly land at different heights. Fixing it
+    // by hand-flipping just that face's V once (cached, shared by every wall) makes the texture read
+    // the same way regardless of which direction a given wall segment happens to face.
+    Mesh GetWallCubeMesh()
+    {
+        if (wallCubeMesh != null) return wallCubeMesh;
+
+        GameObject temp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        wallCubeMesh = Instantiate(temp.GetComponent<MeshFilter>().sharedMesh);
+        wallCubeMesh.name = "WallCubeFixedUV";
+        DestroyImmediate(temp);
+
+        Vector3[] normals = wallCubeMesh.normals;
+        Vector2[] uv = wallCubeMesh.uv;
+        for (int i = 0; i < normals.Length; i++)
+        {
+            if (normals[i] == new Vector3(0f, 0f, -1f))
+                uv[i] = new Vector2(uv[i].x, 1f - uv[i].y);
+        }
+        wallCubeMesh.uv = uv;
+        return wallCubeMesh;
+    }
+
     void BuildStage()
     {
         // Clamp to the length of the tuned array — stage 10+ just keeps playing stage 9's numbers
@@ -156,6 +227,7 @@ public class LevelBuilder : MonoBehaviour
         int staminaCount = Mathf.Max(1, Mathf.RoundToInt(pelletTarget * staminaPelletRatio));
         int ghostCount = baseGhostCount + (stageIndex - 1);
         int ceilingCount = baseCeilingGhostCount + stageIndex / 2;
+        int phantomCount = basePhantomGhostCount + stageIndex / 3;
 
         // Reserve one cell for the player spawn plus one per ghost/power/stamina spawn, then size
         // the maze so roughly `pelletTarget` cells are left over for score pellets.
@@ -170,6 +242,7 @@ public class LevelBuilder : MonoBehaviour
         SpawnPickups();
         SpawnGhosts();
         SpawnCeilingGhosts(ceilingCount);
+        SpawnPhantomGhosts(phantomCount);
     }
 
     // The recursive-backtracker grid below produces roughly (rooms^2) room-center cells plus
@@ -316,6 +389,15 @@ public class LevelBuilder : MonoBehaviour
         floorObj.transform.position = new Vector3((width - 1) * cellSize / 2f, -0.1f, (depth - 1) * cellSize / 2f);
         floorObj.transform.localScale = new Vector3(width * cellSize, 0.2f, depth * cellSize);
         floorObj.GetComponent<Renderer>().sharedMaterial = floorMaterial;
+        // Floor is a single cube scaled to the whole maze, and maze size changes every stage, so the
+        // texture tiling has to be recomputed here each time rather than set once in BuildMaterials -
+        // otherwise the hex pattern would stretch to fit the cube instead of repeating per cell.
+        if (floorNeonTexture != null)
+        {
+            Vector2 tiling = new Vector2(width * floorTileRepeatsPerCell, depth * floorTileRepeatsPerCell);
+            floorMaterial.SetTextureScale("_BaseMap", tiling);
+            floorMaterial.SetTextureScale("_EmissionMap", tiling);
+        }
 
         ceilingObj = GameObject.CreatePrimitive(PrimitiveType.Cube);
         ceilingObj.name = "Ceiling";
@@ -323,6 +405,12 @@ public class LevelBuilder : MonoBehaviour
         ceilingObj.transform.position = new Vector3((width - 1) * cellSize / 2f, wallHeight + 0.1f, (depth - 1) * cellSize / 2f);
         ceilingObj.transform.localScale = new Vector3(width * cellSize, 0.2f, depth * cellSize);
         ceilingObj.GetComponent<Renderer>().sharedMaterial = ceilingMaterial;
+        if (ceilingNeonTexture != null)
+        {
+            Vector2 tiling = new Vector2(width * ceilingTileRepeatsPerCell, depth * ceilingTileRepeatsPerCell);
+            ceilingMaterial.SetTextureScale("_BaseMap", tiling);
+            ceilingMaterial.SetTextureScale("_EmissionMap", tiling);
+        }
 
         wallsRoot = new GameObject("Walls");
         wallsRoot.transform.SetParent(transform);
@@ -339,6 +427,7 @@ public class LevelBuilder : MonoBehaviour
                 wall.transform.position = new Vector3(basePos.x, wallHeight / 2f, basePos.z);
                 wall.transform.localScale = new Vector3(cellSize, wallHeight, cellSize);
                 wall.GetComponent<Renderer>().sharedMaterial = wallMaterial;
+                wall.GetComponent<MeshFilter>().sharedMesh = GetWallCubeMesh();
             }
         }
     }
@@ -551,6 +640,34 @@ public class LevelBuilder : MonoBehaviour
             CeilingGhost cg = g.GetComponent<CeilingGhost>();
             cg.groundHeight = GhostRestY;
             cg.Init(wallHeight);
+        }
+    }
+
+    // Phantom ghosts wander/chase in straight lines through every interior wall (see PhantomGhost.cs)
+    // instead of following MazeGrid, so all they need from here is a starting cell and the maze's
+    // overall footprint to bounce around inside - no path data, no per-cell reservation.
+    void SpawnPhantomGhosts(int count)
+    {
+        if (phantomGhostPrefab == null) return;
+
+        // Inset by half a cell from the outer wall ring's centerline, matching the floor/ceiling's
+        // actual footprint - lets the phantom roam the whole maze but keeps it from drifting out
+        // past the last row of boundary walls into the void beyond.
+        Vector2 minBounds = new Vector2(cellSize * 0.5f, cellSize * 0.5f);
+        Vector2 maxBounds = new Vector2((width - 1) * cellSize - cellSize * 0.5f, (depth - 1) * cellSize - cellSize * 0.5f);
+
+        for (int i = 0; i < count && i < ghostSpawnCells.Count; i++)
+        {
+            Vector2Int cell = ghostSpawnCells[i];
+            Vector3 basePos = MazeGrid.CellToWorld(cell.x, cell.y);
+            Vector3 spawnPos = new Vector3(basePos.x, GhostRestY, basePos.z);
+
+            GameObject g = Instantiate(phantomGhostPrefab, spawnPos, Quaternion.identity, ghostsRoot.transform);
+            g.name = "PhantomGhost_" + i;
+
+            PhantomGhost pg = g.GetComponent<PhantomGhost>();
+            pg.minBounds = minBounds;
+            pg.maxBounds = maxBounds;
         }
     }
 
