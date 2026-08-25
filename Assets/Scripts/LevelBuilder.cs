@@ -3,22 +3,22 @@ using UnityEngine;
 
 public class LevelBuilder : MonoBehaviour
 {
-    [Header("Maze size / difficulty (stage 1-9 explicit; holds at stage 9's values after that)")]
+    [Header("Maze size / difficulty (stage 1-5 explicit; holds at stage 5's values after that)")]
     // Score-pellet target per stage. Map size is derived FROM this (see RoomsForOpenCellTarget) so
     // the maze is always roughly "full" of this many score pellets rather than the pellet count
     // being a leftover byproduct of a separately-tuned maze size.
-    public int[] pelletCountByStage = { 30, 50, 80, 100, 120, 150, 170, 190, 210 };
+    public int[] pelletCountByStage = { 30, 60, 90, 120, 150 };
     public float powerPelletRatio = 0.10f;
     public float staminaPelletRatio = 0.30f;
     public float cellSize = 4f;
     public float wallHeight = 3.5f;
 
     public int baseGhostCount = 4; // stage 1; +1 ghost per stage after that
-    public int baseCeilingGhostCount = 1; // stage 1; +1 every 2 stages (2, 4, 6, 8...)
-    // Kept rarer than the other two special-ability ghosts on purpose - a ghost that ignores every
-    // wall is a much bigger threat per-unit than one more normal chaser, so it ramps up slower
-    // (every 3 stages instead of every 1-2).
-    public int basePhantomGhostCount = 1; // stage 1; +1 every 3 stages (4, 7...)
+    // First stage a ceiling ghost / phantom ghost appears, with a count of 1 - +1 more each stage
+    // after that. Phantom ghosts start later than ceiling ghosts on purpose: a ghost that ignores
+    // every wall is a much bigger threat per-unit than one more normal chaser.
+    public int ceilingGhostStartStage = 2;
+    public int phantomGhostStartStage = 3;
 
     [Header("Prefabs (edit these directly for size/behavior)")]
     public GameObject playerPrefab;
@@ -226,8 +226,8 @@ public class LevelBuilder : MonoBehaviour
         int powerCount = Mathf.Max(1, Mathf.RoundToInt(pelletTarget * powerPelletRatio));
         int staminaCount = Mathf.Max(1, Mathf.RoundToInt(pelletTarget * staminaPelletRatio));
         int ghostCount = baseGhostCount + (stageIndex - 1);
-        int ceilingCount = baseCeilingGhostCount + stageIndex / 2;
-        int phantomCount = basePhantomGhostCount + stageIndex / 3;
+        int ceilingCount = Mathf.Max(0, stageIndex - ceilingGhostStartStage + 1);
+        int phantomCount = Mathf.Max(0, stageIndex - phantomGhostStartStage + 1);
 
         // Reserve one cell for the player spawn plus one per ghost/power/stamina spawn, then size
         // the maze so roughly `pelletTarget` cells are left over for score pellets.

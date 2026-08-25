@@ -23,6 +23,12 @@ public class GameManager : MonoBehaviour
     public float stageClearDelay = 2.5f;
     float stageClearTimer;
 
+    // Matches LevelBuilder.pelletCountByStage.Length - stage 5 is the last explicitly designed
+    // difficulty step (stage 6+ just repeats stage 5's numbers forever). Clearing it is "clearing
+    // the game," so that's where the ending plays instead of looping into another stage.
+    public int finalStage = 5;
+    public string endingSceneName = "Ending";
+
     public System.Action OnPowerModeStart;
     public System.Action OnPowerModeEnd;
     public System.Action OnStageAdvance;
@@ -88,6 +94,11 @@ public class GameManager : MonoBehaviour
         collectedPellets++;
         if (totalPellets > 0 && collectedPellets >= totalPellets)
         {
+            if (stage >= finalStage)
+            {
+                SceneManager.LoadScene(endingSceneName);
+                return;
+            }
             State = GameState.StageClear;
             stageClearTimer = stageClearDelay;
             powerModeTimer = 0f;

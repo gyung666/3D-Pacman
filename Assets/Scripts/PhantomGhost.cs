@@ -11,6 +11,10 @@ public class PhantomGhost : MonoBehaviour
 {
     public float moveSpeed = 2f;
     public float fleeSpeedMultiplier = 0.85f;
+    // Mirrors Ghost.berserkStartStage/maxBerserkSpeedBoost - kept as its own copy rather than a
+    // shared constant since PhantomGhost intentionally doesn't share any other tuning with Ghost.
+    public int berserkStartStage = 2;
+    public float maxBerserkSpeedBoost = 0.5f;
     public float catchRadius = 0.9f;
     // Same purpose as Ghost.catchGraceDuration: a spawn that lands with ~0 distance to the player
     // (or a player that walks into a spawn point) gets a moment to react instead of an instant catch.
@@ -20,7 +24,7 @@ public class PhantomGhost : MonoBehaviour
     // How fast the ghost visually turns to face its current heading (deg/sec).
     public float turnSpeed = 540f;
     // How far the ghost can "see" the player (horizontal distance) before it starts chasing.
-    public float visionRange = 10f;
+    public float visionRange = 14f;
     // Once the player leaves visionRange, keep chasing from memory this long before giving up.
     public float chaseMemoryDuration = 3f;
 
@@ -79,7 +83,10 @@ public class PhantomGhost : MonoBehaviour
             lastSeenPlayerTime = Time.time;
 
         bool vulnerable = GameManager.Instance.PowerModeActive;
-        float speed = moveSpeed * (vulnerable ? fleeSpeedMultiplier : 1f);
+        float berserk = GameManager.Instance.stage >= berserkStartStage
+            ? 1f + GameManager.Instance.PelletProgress * maxBerserkSpeedBoost
+            : 1f;
+        float speed = moveSpeed * berserk * (vulnerable ? fleeSpeedMultiplier : 1f);
 
         if (vulnerable)
         {

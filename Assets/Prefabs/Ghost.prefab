@@ -822,12 +822,15 @@ MonoBehaviour:
   moveSpeed: 2
   fleeSpeedMultiplier: 0.85
   catchRadius: 0.9
-  berserkStartStage: 4
+  catchGraceDuration: 0.4
+  berserkStartStage: 2
   directChaseSmoothTime: 0.12
   turnSpeed: 540
-  visionRange: 10
+  visionRange: 14
   chaseMemoryDuration: 3
   fromCeiling: 0
+  groundSpinSpeed: 900
+  groundFootTargetY: 0
   maxBerserkSpeedBoost: 0.5
   separationRadius: 1.1
   separationStrength: 2.5

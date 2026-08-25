@@ -859,7 +859,6 @@ MonoBehaviour:
   dropDuration: 0.5
   ceilingClearance: 0.6
   groundHeight: 1
-  groundModelDrop: 0.59
   turnSpeed: 540
   dropSpinSpeed: 2160
   wallHeight: 3.5
@@ -885,13 +884,14 @@ MonoBehaviour:
   fleeSpeedMultiplier: 0.85
   catchRadius: 0.9
   catchGraceDuration: 0.4
-  berserkStartStage: 4
+  berserkStartStage: 2
   directChaseSmoothTime: 0.12
   turnSpeed: 540
-  visionRange: 10
+  visionRange: 14
   chaseMemoryDuration: 3
   fromCeiling: 0
   groundSpinSpeed: 900
+  groundFootTargetY: 0
   maxBerserkSpeedBoost: 0.5
   separationRadius: 1.1
   separationStrength: 2.5

@@ -23,7 +23,7 @@ public class Ghost : MonoBehaviour
     public float catchGraceDuration = 0.4f;
     float catchGraceTimer;
     // Berserk only kicks in from this stage onward (see maxBerserkSpeedBoost below).
-    public int berserkStartStage = 4;
+    public int berserkStartStage = 2;
     // Smoothing time for the close-quarters direct chase below — gives the ghost a bit of turning
     // inertia instead of a zero-turn-radius homing lock, so a well-timed sidestep in a dead end can
     // actually create a gap to slip through instead of the ghost re-aiming perfectly every frame.
@@ -32,7 +32,7 @@ public class Ghost : MonoBehaviour
     // (degrees/sec). Independent of movement speed so a slow ghost still turns crisply.
     public float turnSpeed = 540f;
     // How far the ghost can "see" the player (horizontal distance) before it starts chasing at all.
-    public float visionRange = 10f;
+    public float visionRange = 14f;
     // Once the player leaves visionRange, the ghost keeps chasing from memory for this long before
     // actually giving up and wandering off — so briefly ducking out of range isn't an instant reprieve.
     public float chaseMemoryDuration = 3f;
