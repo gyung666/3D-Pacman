@@ -19,6 +19,31 @@ public class LevelBuilder : MonoBehaviour
     // every wall is a much bigger threat per-unit than one more normal chaser.
     public int ceilingGhostStartStage = 2;
     public int phantomGhostStartStage = 3;
+    // Cell-hop (BFS) distance a ghost spawn must be from the player's spawn cell to count as "safe" -
+    // below this, ChooseGhostSpawns() won't place one there except as a last resort (see its comment).
+    // Keeps a stage from ever opening with a ghost spawning right on top of, or immediately in front
+    // of, a player who hasn't even had a chance to move yet.
+    public int ghostSpawnMinDistanceFromPlayer = 6;
+
+    // EnsureGameManager() destroys and recreates GameManager every Play start (see its own comment
+    // for why), which wipes any clip references assigned directly on that GameObject in the scene -
+    // so the one-shot SFX clips live here instead, on a component that's never destroyed, and get
+    // copied onto the fresh GameManager/AudioSource each time.
+    [Header("GameManager one-shot SFX (survives GameManager's destroy+recreate cycle - see EnsureGameManager)")]
+    public AudioClip stageClearClip;
+    public AudioClip playerDeathClip;
+    public AudioClip restartClip;
+    public AudioClip mainMenuButtonClip;
+    // Looping "buff active" sound for the power mode duration - also relayed onto GameManager
+    // rather than played from here, since GameManager already owns the power-mode timer/events.
+    public AudioClip powerAuraClip;
+
+    // Pellets are built procedurally in SpawnPickups() below (no prefab to bake a clip onto), so
+    // their eat-sound clips are assigned from here right after each one is created.
+    [Header("Pellet SFX")]
+    public AudioClip pelletEatClip;
+    public AudioClip staminaEatClip;
+    public AudioClip powerPelletEatClip;
 
     [Header("Prefabs (edit these directly for size/behavior)")]
     public GameObject playerPrefab;
@@ -60,6 +85,11 @@ public class LevelBuilder : MonoBehaviour
 
     [Header("Stage tracking")]
     public int currentStage = 1;
+    // Lets a scene boot directly into a later stage instead of always starting at 1 - used by the
+    // per-stage test scenes (Stage2/3/4/5.unity, see PROJECT_NOTES.md) so a stage's ghost mix/pellet
+    // count/difficulty can be looked at (and heard) directly without playing through every stage
+    // before it. Leave at 1 for the normal MainMenu -> Stage flow.
+    public int startingStage = 1;
 
     Material wallMaterial;
     Material floorMaterial;
@@ -95,7 +125,21 @@ public class LevelBuilder : MonoBehaviour
         ClearStageObjects();
         RemoveExistingPlayer();
         BuildMaterials();
-        currentStage = 1;
+
+        // Restarting after death (GameManager's R-key handler) sets this to the stage the player
+        // died on right before reloading the scene - a static survives the reload even though every
+        // instance field (startingStage included) gets wiped, so a "restart" lands back on the same
+        // stage instead of always reopening at startingStage. Consumed immediately so it doesn't leak
+        // into a later fresh Play.
+        int effectiveStage = startingStage;
+        if (GameManager.pendingRestartStage >= 1)
+        {
+            effectiveStage = GameManager.pendingRestartStage;
+            GameManager.pendingRestartStage = -1;
+        }
+        currentStage = effectiveStage;
+        GameManager.Instance.stage = effectiveStage;
+
         BuildStage();
         SpawnPlayer();
 
@@ -432,72 +476,127 @@ public class LevelBuilder : MonoBehaviour
         }
     }
 
+    // Randomized (like the pellet placement below), but with a safety floor pellets don't need:
+    // every cell at least ghostSpawnMinDistanceFromPlayer away is shuffled together as the preferred
+    // pool, and only if there aren't enough of those to seat every ghost (a very small maze) does it
+    // fall back to the closer cells too - farthest-first among just those, so it degrades toward the
+    // old behavior instead of ever placing a ghost right on top of a player who hasn't moved yet.
     List<Vector2Int> ChooseGhostSpawns(int ghostCount)
     {
         Dictionary<Vector2Int, int> distances = MazeGrid.BfsDistances(playerSpawnCell);
-        List<KeyValuePair<Vector2Int, int>> sorted = new List<KeyValuePair<Vector2Int, int>>(distances);
-        sorted.Sort((a, b) => b.Value.CompareTo(a.Value));
+        List<KeyValuePair<Vector2Int, int>> safe = new List<KeyValuePair<Vector2Int, int>>();
+        List<KeyValuePair<Vector2Int, int>> tooClose = new List<KeyValuePair<Vector2Int, int>>();
+        foreach (var kv in distances)
+        {
+            if (kv.Key == playerSpawnCell) continue;
+            if (kv.Value >= ghostSpawnMinDistanceFromPlayer) safe.Add(kv);
+            else tooClose.Add(kv);
+        }
+        Shuffle(safe);
+        tooClose.Sort((a, b) => b.Value.CompareTo(a.Value));
 
-        return PickSpread(sorted, ghostCount, null);
+        List<KeyValuePair<Vector2Int, int>> candidates = new List<KeyValuePair<Vector2Int, int>>(safe);
+        candidates.AddRange(tooClose);
+
+        return PickSpread(candidates, ghostCount, null);
     }
 
+    // Power/stamina pellets used to be placed by distance from the player's spawn (farthest-first
+    // for power, closest-first for stamina, as a deliberate "far-flung reward" vs "reachable safety
+    // net" split) - but that meant every run's power pellets clustered in whichever single region of
+    // the maze happened to be farthest from spawn, which read as suspiciously lopsided rather than
+    // random. Shuffled order keeps PickSpread's ">= 4 apart" spacing rule (so they still don't clump
+    // on top of each other) without biasing WHERE in the maze that spread ends up.
     List<Vector2Int> ChoosePowerPelletCells(int powerCount)
     {
         Dictionary<Vector2Int, int> distances = MazeGrid.BfsDistances(playerSpawnCell);
-        List<KeyValuePair<Vector2Int, int>> sorted = new List<KeyValuePair<Vector2Int, int>>();
+        List<KeyValuePair<Vector2Int, int>> candidates = new List<KeyValuePair<Vector2Int, int>>();
         foreach (var kv in distances)
         {
             if (kv.Key == playerSpawnCell) continue;
             if (ghostSpawnCells.Contains(kv.Key)) continue;
-            sorted.Add(kv);
+            candidates.Add(kv);
         }
-        sorted.Sort((a, b) => b.Value.CompareTo(a.Value));
+        Shuffle(candidates);
 
-        return PickSpread(sorted, powerCount, null);
+        return PickSpread(candidates, powerCount, null);
     }
 
+    // Stamina pellets are chosen after power pellets (see BuildStage()), so this is the only one of
+    // the pair that can look at the other's cells - passing powerPelletCells as `avoid` keeps stamina
+    // pellets the same minimum distance from every power pellet that PickSpread already keeps them
+    // from each other, so the two types don't end up clumped together even though neither one alone
+    // would look clustered.
     List<Vector2Int> ChooseStaminaPelletCells(int staminaCount)
     {
         Dictionary<Vector2Int, int> distances = MazeGrid.BfsDistances(playerSpawnCell);
-        List<KeyValuePair<Vector2Int, int>> sorted = new List<KeyValuePair<Vector2Int, int>>();
+        List<KeyValuePair<Vector2Int, int>> candidates = new List<KeyValuePair<Vector2Int, int>>();
         foreach (var kv in distances)
         {
             if (kv.Key == playerSpawnCell) continue;
             if (ghostSpawnCells.Contains(kv.Key)) continue;
             if (powerPelletCells.Contains(kv.Key)) continue;
-            sorted.Add(kv);
+            candidates.Add(kv);
         }
-        // Closer-in than power pellets on purpose — they're meant to be a reachable safety net,
-        // not a far-flung reward, so sort by ascending distance instead of farthest-first.
-        sorted.Sort((a, b) => a.Value.CompareTo(b.Value));
+        Shuffle(candidates);
 
-        return PickSpread(sorted, staminaCount, null);
+        return PickSpread(candidates, staminaCount, null, powerPelletCells);
     }
 
-    // Greedily picks cells from a (typically farthest-first) sorted list while keeping them spaced apart,
-    // falling back to filling in remaining slots without the spacing rule if not enough candidates qualify.
-    List<Vector2Int> PickSpread(List<KeyValuePair<Vector2Int, int>> sorted, int count, List<Vector2Int> exclude)
+    static void Shuffle<T>(List<T> list)
+    {
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            T temp = list[i];
+            list[i] = list[j];
+            list[j] = temp;
+        }
+    }
+
+    // Greedily picks cells from the given candidate order while keeping them spaced apart from both
+    // each other AND (if given) an already-placed `avoid` set from a different pass (e.g. stamina
+    // pellets spacing themselves from power pellets, see ChooseStaminaPelletCells). A single count
+    // like 45 stamina pellets on stage 5 can genuinely be too many to all seat >= 4 apart in the
+    // maze's finite cell count, so instead of an all-or-nothing spacing rule, this shrinks the
+    // required distance one step at a time (4, 3, 2, 1) - most pellets still land nicely spread, and
+    // only the ones that literally can't fit any other way end up closer, rather than every leftover
+    // pellet dropping straight to "anywhere at all" the instant 4 fails once. Only if even 1-apart
+    // can't seat everyone (a maze far too small for this pellet count) does it fall back to ignoring
+    // spacing entirely, so a stage can never come up short of pellets over a spacing preference.
+    List<Vector2Int> PickSpread(List<KeyValuePair<Vector2Int, int>> sorted, int count, List<Vector2Int> exclude, List<Vector2Int> avoid = null)
     {
         List<Vector2Int> chosen = new List<Vector2Int>();
-        foreach (var kv in sorted)
+        for (int minDist = 4; minDist >= 1 && chosen.Count < count; minDist--)
         {
-            if (chosen.Count >= count) break;
-            if (exclude != null && exclude.Contains(kv.Key)) continue;
-            bool tooClose = false;
-            foreach (Vector2Int c in chosen)
+            foreach (var kv in sorted)
             {
-                if (Mathf.Abs(c.x - kv.Key.x) + Mathf.Abs(c.y - kv.Key.y) < 4) { tooClose = true; break; }
+                if (chosen.Count >= count) break;
+                Vector2Int cell = kv.Key;
+                if (chosen.Contains(cell)) continue;
+                if (exclude != null && exclude.Contains(cell)) continue;
+                if (IsTooCloseToAny(cell, chosen, minDist) || IsTooCloseToAny(cell, avoid, minDist)) continue;
+                chosen.Add(cell);
             }
-            if (!tooClose) chosen.Add(kv.Key);
         }
 
         int idx = 0;
         while (chosen.Count < count && idx < sorted.Count)
         {
-            if (!chosen.Contains(sorted[idx].Key)) chosen.Add(sorted[idx].Key);
+            Vector2Int cell = sorted[idx].Key;
+            if (!chosen.Contains(cell) && (exclude == null || !exclude.Contains(cell)))
+                chosen.Add(cell);
             idx++;
         }
         return chosen;
+    }
+
+    static bool IsTooCloseToAny(Vector2Int cell, List<Vector2Int> others, int minDist)
+    {
+        if (others == null) return false;
+        foreach (Vector2Int c in others)
+            if (Mathf.Abs(c.x - cell.x) + Mathf.Abs(c.y - cell.y) < minDist) return true;
+        return false;
     }
 
     void SpawnPlayer()
@@ -565,7 +664,7 @@ public class LevelBuilder : MonoBehaviour
                     pp.transform.localScale = Vector3.one * 0.8f;
                     pp.GetComponent<Renderer>().sharedMaterial = powerPelletMaterial;
                     pp.GetComponent<Collider>().isTrigger = true;
-                    pp.AddComponent<PowerPellet>();
+                    pp.AddComponent<PowerPellet>().eatClip = powerPelletEatClip;
                 }
                 else if (staminaPelletCells.Contains(cell))
                 {
@@ -576,7 +675,7 @@ public class LevelBuilder : MonoBehaviour
                     sp.transform.localScale = Vector3.one * 0.6f;
                     sp.GetComponent<Renderer>().sharedMaterial = staminaPelletMaterial;
                     sp.GetComponent<Collider>().isTrigger = true;
-                    sp.AddComponent<StaminaPellet>();
+                    sp.AddComponent<StaminaPellet>().eatClip = staminaEatClip;
                 }
                 else
                 {
@@ -587,7 +686,7 @@ public class LevelBuilder : MonoBehaviour
                     p.transform.localScale = Vector3.one * 0.3f;
                     p.GetComponent<Renderer>().sharedMaterial = pelletMaterial;
                     p.GetComponent<Collider>().isTrigger = true;
-                    p.AddComponent<Pellet>();
+                    p.AddComponent<Pellet>().eatClip = pelletEatClip;
                     pelletCount++;
                 }
             }
@@ -682,7 +781,18 @@ public class LevelBuilder : MonoBehaviour
         if (existing != null) DestroyImmediate(existing.gameObject);
 
         GameObject gmObj = new GameObject("GameManager");
-        gmObj.AddComponent<GameManager>();
+        GameManager gm = gmObj.AddComponent<GameManager>();
+        gm.stage = startingStage; // keep berserk/final-stage checks in sync with BuildStage()'s currentStage
+        gm.sfxSource = gmObj.AddComponent<AudioSource>();
+        gm.sfxSource.playOnAwake = false;
+        gm.stageClearClip = stageClearClip;
+        gm.playerDeathClip = playerDeathClip;
+        gm.restartClip = restartClip;
+        gm.mainMenuButtonClip = mainMenuButtonClip;
+
+        gm.auraSource = gmObj.AddComponent<AudioSource>();
+        gm.auraSource.playOnAwake = false;
+        gm.powerAuraClip = powerAuraClip;
     }
 
     void MarkDirty()

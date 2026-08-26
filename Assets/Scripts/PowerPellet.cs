@@ -4,6 +4,7 @@ public class PowerPellet : MonoBehaviour
 {
     public float rotateSpeed = 60f;
     public float pulseSpeed = 4f;
+    public AudioClip eatClip;
 
     Vector3 baseScale;
 
@@ -23,6 +24,7 @@ public class PowerPellet : MonoBehaviour
     {
         if (!other.CompareTag("Player")) return;
         if (GameManager.Instance != null) GameManager.Instance.ActivatePowerMode();
+        if (eatClip != null) AudioSource.PlayClipAtPoint(eatClip, transform.position);
         Destroy(gameObject);
     }
 }

@@ -2,23 +2,194 @@
 
 이 문서는 지금까지 Claude와 함께 진행한 작업 내역을 정리한 것입니다. 다른 세션/대화에서 이어서 작업할 때 이 문서를 먼저 공유해주세요.
 
-## 🔖 다음 세션 시작 체크리스트 (2026-08-25 세션 끝, 이 항목을 가장 먼저 읽을 것)
+## ✅ 최근 완료: 죽으면 그 스테이지 재도전 + 메인화면 버튼 추가 (2026-08-26, 열다섯 번째 후속)
 
-**지금 바로 확인할 것 — 커밋 상태**: `git status`가 아래를 전부 미커밋(untracked/modified)으로 보여줌 — Ending.unity, MainMenu.unity, ArcText/DancingPacmanCycle/EndingSceneSetup/FireworksSpawner/MainMenuBackground/MainMenuUI.cs, GameManager.cs, `Assets/VARCO3DImports/Pac-Man {Cheer,Twist,Groove} Dance/`, `ProjectSettings/EditorBuildSettings.asset`(Build Settings에 MainMenu/Stage1/Ending 3개 등록됨). **PhantomGhost 관련 작업은 이미 커밋됨(`451c37f`)** — 그 이후(메인 메뉴 전체 + 엔딩 씬 전체)가 전부 미커밋 상태. 사용자가 명시적으로 커밋을 요청한 적이 없어서 안 했음 — 다음 세션 시작하면 먼저 이 상태인지 재확인하고, 커밋 요청이 오면 이 문서의 "✅ 최근 완료" 섹션들을 커밋 메시지 근거로 사용할 것.
+**요청 — "죽으면 처음부터 다시하게 하지 말고 R키 누르면 그 스테이지 다시하게, 밑에 메인화면 버튼도 추가(R/Back과 같은 효과음)"**:
 
-**가장 최근에 한 일 (2026-08-25)**: 엔딩 씬(`Assets/Scenes/Ending.unity`) 신규 제작 완료 — 춤추는 팩맨 3종 무한 반복(`DancingPacmanCycle`), 아치형 글리치 타이틀(`ArcText`), 코드 생성 폭죽(`FireworksSpawner`), 발판+로우앵글 카메라(`EndingSceneSetup`). `GameManager`가 마지막 스테이지(9) 클리어 시 이 씬으로 자동 전환하도록 연결됨. 실제 게임 흐름(스테이지9 클리어→씬 전환)까지 재현해서 검증함. 상세는 아래 "✅ 최근 완료: 엔딩 씬(춤추는 팩맨 + 아치형 타이틀 + 폭죽) 신규 제작" 섹션 참고.
+1. **R 재시작이 스테이지 1로 돌아가던 버그**: `GameManager`의 R키 로직이 `SceneManager.LoadScene(현재 씬 이름)`으로 씬을 통째로 다시 로드하는데, `LevelBuilder.Awake()`는 항상 `currentStage = startingStage`(대부분의 씬에서 1)로 시작하는 구조라 — 정상 플레이로 스테이지 3까지 올라간 상태에서 죽어도 재시작하면 스테이지 1부터 다시 시작했음(씬 자체는 안 바뀌고 `GameManager.stage`만 인메모리로 올라가는 구조라, 씬 리로드가 그 값을 통째로 날려버림).
+   - **해결**: `GameManager`에 `static int pendingRestartStage = -1;` 추가 — R키 눌러서 재시작할 때 `pendingRestartStage = stage`(죽은 시점의 스테이지)를 씬 리로드 직전에 저장. static 필드는 씬 리로드에도 안 날아감(Play 중지하거나 도메인 리로드해야 초기화됨). `LevelBuilder.Awake()`가 `startingStage` 대신 이 값이 있으면(≥1) 그걸 쓰고 즉시 소비(-1로 리셋, 이후 새 Play엔 영향 안 주도록). `EnsureGameManager()`가 만드는 새 `GameManager.stage`도 같이 맞춤.
+   - Play 모드에서 검증: `Stage4.unity`에서 `GameManager.pendingRestartStage`를 직접 세팅 후 씬 리로드 → 스테이지 4 그대로 유지되고(유령 10마리=일반7+천장3, 팬텀2 — 전부 스테이지4 공식과 일치), `pendingRestartStage`도 -1로 정상 소비된 것 확인.
 
-**⚠️ 다음 세션에서 확인/이어갈 것 (엔딩 씬 관련)**:
-1. 아치형 타이틀의 반지름/각도/폰트 크기(950 / 60° / 48)는 테스트 창 크기 기준으로 맞춘 값 — 실제 빌드 해상도(특히 16:9가 아닌 창 크기)에서 잘리지 않는지 재확인 필요. 잘리면 `ArcText`의 `radius`/`arcDegrees`/Title의 `anchoredPosition.y`를 같이 조정할 것(셋이 서로 연동되어 있음, 위 섹션에 계산 방식 기록해둠).
-2. 발판 크기/색, 로우 앵글 카메라 거리, 조명 세기는 임의로 고른 값 — 실제로 오래 보면서 느낌 확인 필요.
-3. 춤 이름(Cheer/Twist/Groove)은 정지 스크린샷 몇 장만 보고 지은 이름이라 실제 풀 애니메이션과 안 맞을 수 있음 — 필요하면 리네임.
-4. 엔딩 씬에 "메인메뉴로 돌아가기" 같은 조작이 없음(요청 범위 밖이라 안 넣음) — 필요하면 추가 요청.
-5. TextMeshPro 미설치라 시작화면 제목/엔딩 타이틀 둘 다 완전한 크롬/픽셀 폰트가 아니라 Outline+Shadow로 흉내낸 것 — 진짜 폰트를 원하면 폰트 에셋 도입부터 검토.
+2. **"메인 화면으로" 버튼 추가**: `GameManager.OnGUI()`의 "YOU DIED" 화면에 "Press R to Restart" 밑에 실제 클릭 가능한 `GUI.Button`을 추가(`DrawBackToMainMenuButton()`). 클릭하면 `restartClip`(R 재시작과 완전히 같은 오디오 에셋 — 메인메뉴 Back 버튼(`backClip`)도 guid까지 동일한 파일)을 `PlayClipAcrossSceneReload`로 재생 후 `SceneManager.LoadScene(mainMenuSceneName)`(신규 필드, 기본값 "MainMenu"). 스테이지 값은 건드리지 않음(메인메뉴 PLAY는 항상 스테이지 1부터 시작하는 게 정상 흐름이라 `pendingRestartStage`를 여기선 안 씀).
 
-**(이전 세션 마무리, 참고용)**: 벽을 투과하며 다니다가 플레이어를 발견하면 벽을 투과해서 쫓아오는 신규 유령 `PhantomGhost`를 추가함(모델은 바르코로 새로 받은 흰색 클래식 유령, `Assets/VARCO3DImports/Phantom Ghost/`로 리네임, 커밋됨). 시작화면(메인 메뉴) `Assets/Scenes/MainMenu.unity`도 신규 제작 완료 — 크롬풍 "3D-PACMAN" 제목, 실제 맵/모델 재사용한 추격 배경(사용자가 직접 카메라/배치를 손으로 맞춰서 `autoGenerate=false`로 고정, `animateChase=true`로 애니메이션만 유지), Play/How To Play 버튼. Build Settings를 `[0]=MainMenu, [1]=Stage1, [2]=Ending`으로 정리함(예전 존재하지 않는 `SampleScene` 잔재 제거). 상세는 아래 "✅ 최근 완료: 시작화면(메인 메뉴) 신규 제작" 섹션 참고.
+**⚠️ 겪은 버그(이번 작업 중 발견, 지난 세션의 3인칭 오디오 리스너 수정이 원인) — 메인메뉴로 돌아가면 AudioListener가 2개가 되는 문제**: 이 씬 전환을 테스트하다가 콘솔에 "There are 2 audio listeners in the scene" 경고 발견. 원인 추적: `MainMenuBackground.cs`가 메인메뉴 배경 장식용으로 `Player.prefab`을 그대로 `Instantiate`해서 "MenuPlayer"라는 장식 오브젝트로 씀(실제 조작 안 되게 `FirstPersonController`/`CharacterController`를 `enabled=false`로 꺼둠) — 그런데 지난 세션에 3인칭 오디오 수정하면서 `FirstPersonController.Awake()`에 `PlayerViewAnchor`+`AudioListener`를 무조건 생성하는 코드를 추가해뒀었는데, `Awake()`는 컴포넌트를 나중에 비활성화해도 이미 실행된 뒤라 이 장식용 인스턴스도 예외 없이 리스너를 만들어버림 → 메인메뉴 자체의 카메라 리스너와 충돌.
+- 게다가 `MainMenuBackground`엔 `autoGenerate` 토글이 있어서(꺼져 있으면 씬에 미리 배치해둔 오브젝트를 `ReacquireExisting()`으로 그냥 재사용) — 이 프로젝트는 최종 배치 후 이 토글을 꺼둔 상태라, 새로 만든 컴포넌트 제거 로직을 `SpawnActors()`(신규 Instantiate 경로)에만 넣었더니 실제로는 `ReacquireExisting()` 경로를 타서 전혀 반영이 안 됐었음(처음 고쳤을 때 재현 테스트했는데도 여전히 리스너가 2개였음 — 왜 반영이 안 됐는지 추적하다가 이 toggle 구조를 발견).
+- **해결**: 두 경로(`SpawnActors()`/`ReacquireExisting()`) 공용 헬퍼 `StripDecorativePlayerComponents()`를 만들어서 양쪽에서 다 호출하도록 함 — `fpc`/`cc` 비활성화는 씬에 한 번 저장되면 계속 유지되지만(직렬화되는 값이라), `AudioListener`는 `Awake()`가 Play할 때마다 매번 새로 만드는 거라 매번 다시 꺼줘야 함.
+- Play 모드에서 재검증: 메인메뉴 단독 시작 시 리스너 1개(활성)+1개(비활성) 확인, Stage → 메인화면 버튼으로 전환하는 실제 시나리오도 콘솔 경고 없이 리스너 정확히 1개만 활성인 것 확인.
+- **교훈**: `FirstPersonController`(또는 아무 컴포넌트든) 프리팹을 "장식용으로 재사용"하는 곳이 있다면, 그 컴포넌트에 `Awake()`에서 무조건 실행되는 부수효과(오브젝트 생성 등)를 추가할 때마다 그 장식용 사용처도 같이 점검해야 함 — `enabled=false`는 `Update()` 계열만 막지 `Awake()` 부수효과는 못 막음. `MainMenuBackground.cs` 처럼 `autoGenerate` 토글이 있는 스크립트는 코드 경로가 두 개(신규 생성 vs 기존 재사용)라는 것도 항상 염두에 둘 것.
+
+## ✅ 최근 완료: 파워/스태미나펠릿끼리, 그리고 서로 간에도 최소 간격 유지 (2026-08-26, 열여덟 번째 후속)
+
+**요청 — "무작위 랜덤이다 보니 파워펠릿/스태미나펠릿이 몰려있을 때가 있다, 유령이 플레이어 근처에 스폰 안 되게 한 것처럼 서로 일정거리 떨어지게 해줘(같은 종류끼리도 포함)"**: 완전 랜덤화(지난 요청) 이후로 파워펠릿끼리/스태미나펠릿끼리는 원래 있던 `PickSpread()`의 "최소 4칸 간격" 로직으로 이미 어느 정도 떨어져 있었지만, **파워펠릿과 스태미나펠릿 사이엔 간격 규칙이 아예 없었음**(정확히 같은 칸만 겹치지 않게 막았지, 바로 옆칸이어도 허용됐음).
+
+**1차 해결(교차 타입 간격 추가)**: `PickSpread()`에 `avoid` 파라미터를 추가 — 스태미나펠릿을 고를 때(`ChooseStaminaPelletCells()`) 이미 정해진 `powerPelletCells`를 `avoid` 리스트로 넘겨서, 새로 고르는 스태미나 칸이 (자기들끼리는 물론) 모든 파워펠릿 칸과도 4칸 이상 떨어지도록 함(스태미나가 파워보다 나중에 배치되는 순서라 이 방향만 체크하면 결과적으로 상호 간격이 다 지켜짐).
+
+**⚠️ 겪은 문제 — 스테이지5에서 재검증했더니 여전히 거리 1(바로 옆칸)짜리가 나옴**: 원인은 스테이지5의 스태미나펠릿 개수가 45개(펠릿 목표 150개의 30%)나 되는데, 이 정도 개수를 전부 "서로 4칸 이상"으로 배치하기엔 맵 크기(대략 열린 칸 240여 개)가 빠듯해서, 기존 폴백 구조(① 4칸 간격 시도 → ② 그래도 부족하면 간격 규칙을 통째로 포기하고 아무 데나 채움)가 **부족분을 채울 때 간격 규칙을 한 번에 완전히 0으로 떨어뜨려버려서**, 남은 펠릿들이 바로 옆칸에 몰릴 수 있었음.
+- **최종 해결**: `PickSpread()`를 "4칸 간격 시도 → 안 되면 3칸 → 안 되면 2칸 → 안 되면 1칸 → 그래도 안 되면 그냥 채움" 식으로 **점진적으로 완화**하도록 재작성. 한 번에 규칙을 포기하는 대신 조금씩 양보해서, 정말 자리가 없는 극소수만 가까이 배치되고 대다수는 여전히 꽤 떨어져 나옴.
+- Play 모드에서 스테이지5(스태미나 45개, 파워 15개) 검증: 수정 전엔 스태미나끼리 최소거리 1, 파워-스태미나 간 최소거리도 1이었던 게, 수정 후엔 스태미나끼리 최근접 거리 분포가 대부분 3칸(34개)/4칸(9개), 2칸이 딱 2개뿐이고 1칸은 전혀 없음, 파워-스태미나 간 최소거리도 3칸으로 개선된 것 확인. 파워펠릿끼리는 원래도 여유로워서(15개) 전부 4~5칸으로 유지됨. 콘솔 에러 없음.
+
+## ✅ 최근 완료: "Return To MainMenu" 버튼 소리를 PLAY 버튼과 동일하게 변경 (2026-08-26, 열일곱 번째 후속)
+
+**요청 — "이 버튼소리 PLAY버튼소리랑 똑같은걸로 바꾸자"**: 지금까지 R 재시작/메인메뉴 Back 버튼과 같은 클립(`UI Button Back and Restart.wav`)을 재사용하고 있었는데, 사용자가 메인메뉴의 PLAY 버튼 소리(`UI Button Input.wav`, `MainMenuUI.inputClip`)로 바꿔달라고 요청.
+
+**해결**: `GameManager`에 `mainMenuButtonClip` 필드 신설(기존 `restartClip`과 분리) — `restartClip`이 GameManager 파괴/재생성 패턴 때문에 `LevelBuilder`에 원본을 두고 `EnsureGameManager()`에서 매번 복사하는 것과 동일한 구조로, `LevelBuilder.mainMenuButtonClip`도 추가하고 `EnsureGameManager()`에서 같이 복사하도록 함. `DrawBackToMainMenuButton()`이 이제 `restartClip` 대신 `mainMenuButtonClip`을 재생. `Stage.unity`/`Stage2~5.unity` 5개 씬 전부 `LevelBuilder.mainMenuButtonClip`에 `UI Button Input.wav`를 연결.
+- Play 모드에서 검증: `GameManager.Instance.mainMenuButtonClip.name == "UI Button Input"`, `restartClip.name == "UI Button Back and Restart"`로 서로 다른 클립인 것 확인. 콘솔 에러 없음.
+
+## ✅ 최근 완료: "Return To MainMenu" 버튼을 메인메뉴 "HOW TO PLAY" 버튼 스타일로 (2026-08-26, 열여섯 번째 후속)
+
+**요청 — "메인화면씨의 How to 버튼형태처럼 해줘"**: `MainMenu.unity`의 `HowToPlayButton`을 UnityMCP로 직접 열어서 실제 값을 읽어옴 — 배경 `Image` 색 `RGBA(0.08,0.10,0.16,0.85)`(짙은 남색), 크기 320×62, 글자 24pt Bold `RGBA(0.75,0.9,0.97,1)`(연한 하늘색), 버튼 자체에 `UI.Outline`(효과색 `RGBA(0.4,0.9,1,0.9)`, 거리 (1,-1))로 은은한 시안색 테두리/글로우.
+
+**해결**: `GameManager`의 죽음 화면은 uGUI Canvas가 아니라 순수 IMGUI(`OnGUI`)라서 진짜 `Outline`/`Shadow` 컴포넌트는 못 씀 — 대신 근사치로 재현: 남색 배경 텍스처(1x1 솔리드 컬러, 한 번만 만들어서 캐싱) 뒤에 테두리 두께만큼 더 큰 시안색 사각형을 먼저 그려서 "테두리처럼 살짝 삐져나오게" 하는 방식으로 글로우 테두리를 흉내냄. 버튼 크기(320×62)/글자 크기(24, Bold)/색상 전부 실측값 그대로 맞춤.
+- Play 모드에서 스크린샷으로 확인: 남색 배경+시안 테두리+굵은 하늘색 글자, 메인메뉴 버튼과 비슷한 톤으로 나오는 것 확인. 콘솔 에러 없음.
+- **한계**: IMGUI라서 실제 4방향 아웃라인 셰이더 효과까지 완전히 똑같이 재현하지는 못함(단순 겹쳐 그리기 근사) — 완전히 동일하게 만들려면 이 죽음 화면 UI 전체를 uGUI Canvas로 옮겨야 하는데, 이번 요청 범위를 넘어서는 큰 작업이라 손 안 댐.
+
+## ✅ 최근 완료: 유령 스폰 위치도 랜덤화(단, 플레이어 근처 스폰 방지 안전거리 유지) (2026-08-26, 열네 번째 후속)
+
+**요청 — "유령 스폰 위치도 랜덤하게, 대신 플레이어 스폰 위치/바로 앞에서 생성되면 안 됨(바로 잡혀 죽을 수 있음). 참고로 플레이어 스폰은 랜덤 맞지?"**: 플레이어 스폰(`LevelBuilder.cs:374`, `playerSpawnCell = allOpenCells[Random.Range(...)]`)은 이미 완전 랜덤이었음(확인 후 답변만 함, 코드 변경 없음).
+
+**해결**: `ChooseGhostSpawns()`를 파워/스태미나펠릿과 같은 방식(거리순 정렬 → 셔플)으로 바꾸되, **안전거리 하한선**을 추가함 — 새 필드 `ghostSpawnMinDistanceFromPlayer`(기본 6칸, BFS 경로 기준)를 만들어서, 플레이어 스폰 셀로부터 6칸 이상 떨어진 셀들만 모아서 셔플하고 그 목록으로 우선 배치. 만약 맵이 너무 작아서 6칸 이상 떨어진 셀이 유령 수만큼 안 나오면(극단적으로 작은 맵에서만 발생 가능), 6칸 미만인 셀들 중 그나마 먼 순서로 부족분을 채우는 폴백을 둠(플레이어 위에 정확히 겹쳐 스폰되는 최악의 경우만은 항상 피함). 유령/천장유령/팬텀고스트 셋 다 이 하나의 `ghostSpawnCells` 리스트를 공유해서 쓰는 구조라, 이 함수 하나만 고치면 세 종류 전부 적용됨.
+- Play 모드에서 검증: `Stage.unity`를 두 번 리로드해서 매번 다른 플레이어 스폰 셀 + 다른 유령 스폰 셀 조합이 나오는 것, 그리고 스폰 시점 기준 유령들의 BFS 칸-거리가 전부 6 이상인 것(리플렉션으로 `LevelBuilder`의 내부 `ghostSpawnCells`/`playerSpawnCell` 필드를 직접 읽어서 스폰 시점 값을 확인 — `Ghost.transform.position`으로 재보면 그새 유령이 배회해서 실제 스폰 거리와 다르게 나올 수 있어서 이 방법을 씀) 확인. 콘솔 에러 없음.
+
+## ✅ 최근 완료: 파워/스태미나펠릿 배치를 거리 기반 → 완전 랜덤으로 변경 (2026-08-26, 열세 번째 후속)
+
+**배경**: 바로 앞서 사용자가 "파워펠릿이 한쪽에 쏠려있는 느낌"이라고 질문 — 확인해보니 버그가 아니라 `LevelBuilder.ChoosePowerPelletCells()`가 **플레이어 스폰에서 가장 먼 칸부터** 순서대로 뽑는 의도된 설계였음(스태미나는 반대로 가장 가까운 칸부터). 사용자가 이걸 알고 나서 "둘 다 랜덤하게 퍼지게 바꿔줘"라고 요청.
+
+**해결**: `ChoosePowerPelletCells()`/`ChooseStaminaPelletCells()`에서 BFS 거리값 기준 정렬(`sorted.Sort(...)`)을 제거하고, 후보 칸 목록을 `Shuffle()`(Fisher-Yates, `Random.Range` 기반)로 무작위 섞은 뒤 그대로 `PickSpread()`에 넘기도록 변경 — `PickSpread()` 자체는 안 건드림(그냥 "정렬된 순서대로 그리디하게 고르면서 서로 4칸 이상 떨어지게" 하는 로직이라, 정렬 기준이 거리든 랜덤 순서든 그대로 작동함). 유령 스폰 위치(`ChooseGhostSpawns`)는 요청에 없어서 그대로 거리 기반(먼 칸 우선) 유지.
+- Play 모드에서 검증: Stage5를 두 번 리로드해서 파워펠릿들이 스폰 기준 4분면(NE/NW/SE/SW) 전부에 걸쳐 분포하는 것 확인(이전엔 매번 한 분면에만 몰렸을 것). 스태미나펠릿도 마찬가지로 확인. 콘솔 에러 없음.
+
+## ✅ 최근 완료: 왼쪽 상단 남은 펠릿 미니맵 추가 (2026-08-26, 열두 번째 후속)
+
+**요청 — "왼쪽상단에 남은펠릿지도 하나 만들자"**: 새 스크립트 파일을 따로 만들지 않고(이 프로젝트에서 새 스크립트 파일이 원인불명으로 컴파일 누락되는 이슈를 겪은 전례가 있어서, 위험을 피하려고) 기존 HUD를 그리고 있던 `GameManager.OnGUI()`에 그대로 얹는 방식으로 구현.
+
+**한 것**:
+1. `MazeGrid.walkable`/`width`/`height`/`origin`/`cellSize`(전부 기존에 있던 static 필드 — `LevelBuilder.BuildGrid()`가 매 스테이지 채워줌)를 그대로 재사용해서 벽/통로 배경 텍스처를 `Texture2D`로 한 번 구워둠(`BakeMinimapTexture()`) — 통로=청록색, 벽=투명. 맵 크기(가로/세로 칸 수)가 이전에 구운 것과 달라지면(=새 스테이지가 시작되면) 자동으로 다시 구움.
+2. 살아있는 펠릿 3종(`Pellet`/`PowerPellet`/`StaminaPellet`) 위치를 0.4초 주기로 `FindObjectsOfType`로 다시 긁어와 캐싱(매 프레임 하지 않음 — 펠릿이 최대 150개 가까이 되고 위치 자체는 안 바뀌니 프레임마다 할 이유가 없음). 플레이어 위치는 매 프레임 그대로 참조.
+3. `OnGUI()`에서 화면 왼쪽 위(20,20 기준 150×150px)에 배경 텍스처 + 펠릿 점(흰색 작은 점=일반 펠릿, 노란색=파워펠릿, 초록색=스태미나펠릿) + 플레이어 위치(빨간 점)를 그림. 좌표 변환(`WorldToMinimap`)은 월드 좌표를 맵 텍스처의 0~1 정규화 좌표로 바꾸는데, `Texture2D`의 행 0(맨 아래 행)과 `GUI.DrawTexture`가 그리는 위쪽 방향이 반대라서 V축을 뒤집어(`1-v`) 배경/점이 서로 어긋나지 않게 맞춤.
+4. Play 모드에서 실제 검증: Stage3에서 미니맵에 흰/노란/초록 점이 전부 통로(청록색) 위에만 찍히고 벽(검은색) 위엔 안 찍히는 것 확인(좌표 변환이 맞다는 뜻) → 펠릿 하나를 직접 밟게 해서 그 점이 사라지고 "남은 개수"도 같이 줄어드는 것 확인 → Stage4로 전환해서 미니맵이 새 맵 크기/모양으로 다시 구워지는 것까지 확인. 콘솔 에러/경고 없음(사전부터 있던 `FindObjectsOfType` deprecated 경고만 동일 패턴으로 추가됨 — 이 프로젝트 전역에서 이미 쓰이던 API라 그대로 둠).
+- 유령 위치는 요청에 없어서 안 넣음(펠릿 지도가 목적이라 범위를 좁게 유지).
+
+**후속 수정(같은 날, 사용자가 스크린샷 첨부하며 강하게 지적)**: "이렇게 다 나오면 재미가 없으니까" — 미로 벽 배경 텍스처, 파워펠릿(노란 점), 스태미나펠릿(초록 점)을 전부 제거하고 **일반 점수 펠릿(흰 점)과 플레이어 위치(빨간 점)만** 남기도록 축소. `BakeMinimapTexture()`/`minimapTexture` 관련 코드 전부 삭제(미사용 코드 안 남기기), `RefreshMinimapCache()`도 `Pellet`만 긁어오도록 축소. **이건 이번 한 번의 튜닝이 아니라 이 게임의 명시적 설계 원칙으로 취급할 것** — 미니맵/HUD에 미로 형태, 파워/스태미나펠릿 위치, 적 위치를 노출하면 안 됨(사용자가 "명심해!!!"라고 강조함). 앞으로 미니맵이나 레이더류 기능을 추가/수정할 때 이 원칙을 기본값으로 가정할 것.
+- Play 모드에서 재검증: 미로 형태 안 보이고 흰 점(펠릿)+빨간 점(플레이어)만 반투명 검은 배경 위에 뜨는 것 확인. 콘솔 에러 없음.
+
+**세 번째 수정(같은 날) — 원형 + "배경이 도는" 방식으로 완전히 재설계**: 사용자가 참고 영상(`FPS-MAN | First Person Pac-Man` 유튜브 녹화본, 로컬 mp4)을 첨부하며 "사각형 지도로는 여전히 미로 형태를 알 수 있다"고 재지적 — ffmpeg로 영상에서 여러 시점 프레임을 뽑아 우상단 미니맵을 크롭/비교해보니, 실제로는 **플레이어(노란 점)가 화면 정중앙에 고정된 채 안 움직이고, 주변 점들이 플레이어를 기준으로 매 순간 재배치/회전**하는 자기중심(egocentric) 레이더 방식이었음(절대좌표 탑다운 지도가 아니었음).
+- **해결**: 완전히 새로 설계. 원형 반투명 배경(가장자리 소프트 페이드, 한 번만 구워서 세션 내내 재사용 — 미로 데이터가 아니라 순수 UI 배경이라 스테이지 바뀌어도 다시 구울 필요 없음). 플레이어 빨간 점은 **항상 원 정중앙에 고정, 회전도 안 함**. 각 펠릿은 플레이어 기준 상대좌표(`pelletPos - playerPos`)를 구한 뒤 **플레이어 요(yaw) 회전의 역변환**을 적용해서 "플레이어가 보는 방향(정면)이 항상 미니맵 위쪽"이 되도록 정렬 — 즉 플레이어가 돌면 점들이 반대로 도는 것처럼 보임(참고 영상과 동일). `minimapRadius`(14유닛, 약 3.5칸)보다 먼 펠릿은 애초에 그리지 않아서, 근처 몇 칸 반경 바깥의 구조는 절대 안 보임(사각형 버전보다 훨씬 더 확실하게 미로 전체 형태를 감춤).
+- **회전 변환 수식 관련 주의사항**(나중에 비슷한 걸 또 만들 때 참고): Unity는 좌수 좌표계라 `world = R(yaw) * local`이 `worldX = localX*cos + localZ*sin`, `worldZ = -localX*sin + localZ*cos` 형태임 — 반대 방향(로컬 변환, 즉 화면에 그릴 좌표)을 구하려면 이 회전의 역(전치행렬)인 `localX = worldX*cos - worldZ*sin`, `localZ = worldX*sin + worldZ*cos`를 써야 함. 처음에 부호를 반대로 짰다가(단순히 "-yaw로 돌리면 되겠지" 식으로 접근) 방향이 거꾸로 나와서, 좌표계를 손으로 직접 유도해서 고침(플레이어가 오른쪽으로 90도 돌면 원래 정면에 있던 물체가 화면상 왼쪽으로 가야 정상).
+- Play 모드에서 실제 검증: 제자리에서 90도 회전시켜서 점 배치가 화면에서 반대방향(왼쪽)으로 돌아가는 것 확인, 앞으로 이동시켜서 점들이 그에 맞게 재배치되는 것도 확인. 콘솔 에러 없음.
+
+**⚠️ 참고**: `minimapPlayer.eulerAngles.y`(플레이어 트랜스폼 자체의 요)를 기준으로 회전시킴 — 1인칭에서는 이게 카메라가 보는 방향과 완전히 같지만, 3인칭에서는 카메라를 자유궤도로 돌려도 캐릭터 몸통은 "이동 방향"으로만 서서히 도는 구조(`FirstPersonController.cs` 참고)라, 3인칭 상태에서 제자리에 서서 카메라만 돌리면 미니맵은 안 돌아감(캐릭터가 실제로 움직이는 방향 기준으로만 돎). 카메라 시선 방향 기준으로 하고 싶다면 `FirstPersonController`에 캐시된 `cameraYaw`를 참조하도록 나중에 바꿔야 함 — 일단은 요청받은 적 없어서 손 안 댐.
+
+**후속(같은 날) — 3인칭에서 카메라 시선 기준으로 회전하도록 수정**: 사용자가 바로 위 참고사항대로 요청함. `FirstPersonController.cs`에 `public float LookYaw => viewMode == ThirdPerson ? cameraYaw : transform.eulerAngles.y;` 프로퍼티 추가(1인칭에선 둘이 항상 같으니 그대로, 3인칭에서만 몸통 요 대신 카메라 궤도 요 사용). `GameManager`가 플레이어 찾을 때 `FirstPersonController` 컴포넌트도 같이 캐싱해서 `DrawMinimap()`의 회전 계산에 `LookYaw`를 사용하도록 변경. Play 모드에서 검증: 3인칭 상태로 몸(`transform.eulerAngles.y`)은 0으로 고정해둔 채 `cameraYaw`만 리플렉션으로 90으로 바꿔보니 `LookYaw`가 90으로 정확히 따라가고, 실제 미니맵 점 배치도 그에 맞게 회전한 것 확인.
+
+## ✅ 최근 완료: 팬텀고스트 속도 상향 (2026-08-26, 열한 번째 후속)
+
+**요청 — "팬텀고스트 속도를 좀 더 올리면 좋을 거 같아"**: `PhantomGhost.prefab`의 `moveSpeed`가 일반 유령(`Ghost.prefab`)과 똑같이 2였음 — 벽을 무시하고 직선으로 쫓아오는 게 핵심 특징이라 이미 체감 위협도는 더 높지만, 순수 속도 자체는 차별화가 없었음. `Ghost.moveSpeed`는 "플레이어 걷기 속도(2.2)보다 반드시 낮게 유지"하는 명시적 설계 원칙이 있음(스태미나 소진 후 강제로 걷기만 하게 됐을 때, 유령이 걷기보다 빠르면 그 시점에 무조건 잡히는 경우가 생기기 때문 — 코드 주석에 명시된 의도적 제약, [Ghost.cs:11](Assets/Scripts/Ghost.cs:11) 참고).
+- **적용**: `PhantomGhost.moveSpeed` 2 → **2.2**(플레이어 걷기 속도와 정확히 동일) — 위 원칙을 깨지 않는 선(더 빠르진 않음, 즉 스태미나 소진 상태에서도 이론상 거리를 유지할 수는 있음)에서 최대한 올림. 이 이상 올리면(플레이어 걷기보다 빨라지면) 스태미나 소진 시 팬텀고스트에게 붙잡히면 100% 탈출 불가가 되므로, 더 올리고 싶다면 이 트레이드오프를 감안하고 요청할 것.
+- 프리팹 값만 직접 수정(스크립트 기본값이 아니라 이미 직렬화된 값이라 프리팹을 직접 갱신해야 함 — 바로 위 항목에서 겪은 것과 같은 함정). 콘솔 에러 없음, Play 테스트는 안 함(단순 수치 변경).
+
+## ✅ 최근 완료: 1인칭/3인칭 체감 가시거리 격차를 헤드램프 range 분리로 보정 (2026-08-26, 열 번째 후속)
+
+**배경**: 바로 위 헤드램프 고정 수정 후에도 사용자가 스크린샷으로 "그래도 1인칭이 3인칭보다 훨씬 멀리까지 보인다"고 재지적. 제가 직접 Play 모드에서 같은 위치·같은 3.6유닛 완전 이격 상태로 1인칭/3인칭 스크린샷을 찍어 픽셀 평균 밝기를 비교해보니 실제로 20% 정도 차이가 남아있었음(1인칭 0.336 vs 3인칭 0.266) — **헤드램프의 실제 위치/range(8)는 이제 완전히 동일**하지만, 3인칭 카메라가 3.6유닛 더 뒤에서 찍다 보니 화면에 헤드램프 사거리 밖의 안 비춰진 배경까지 더 넓게 잡혀서(같은 조명 범위가 화면에서 차지하는 비중이 줄어서) 1인칭이 상대적으로 "더 멀리까지 보이는" 것처럼 느껴지는 것으로 확인(광원 자체의 버그는 아니고 카메라 줌 아웃에 따른 자연스러운 프레이밍 효과). 사용자가 "수치는 같은데 안 맞는다, 1인칭 쪽 가시거리를 줄여서 맞추자"고 방향을 지정해줌.
+- **해결**: `FirstPersonController.cs`에 `firstPersonHeadLampRange`(6)/`thirdPersonHeadLampRange`(8, 기존 값 유지) 필드 추가, `headLamp`를 필드로 승격해서 `ApplyViewMode()`(뷰모드 전환 시마다 호출됨)에서 `headLamp.range`를 뷰모드에 맞춰 즉시 전환하도록 함 — 3인칭 쪽은 안 건드리고 1인칭만 25% 줄임.
+- Play 모드에서 검증: 1인칭↔3인칭 전환 시 `headLamp.range`가 6↔8로 정확히 전환되는 것 확인. 콘솔 에러/경고 없음.
+- **⚠️ 아직 확인 필요**: 6이라는 값은 감으로 잡은 시작점 — 실제 플레이로 "이 정도면 1인칭/3인칭이 비슷하게 느껴진다" 싶은지 재확인 필요, 여전히 1인칭이 더 멀리 보이면 더 줄이면 됨.
+- **후속(같은 날)**: 사용자가 재확인 후 "아직도 1인칭이 더 멀리 보인다"고 재지적 — `firstPersonHeadLampRange` 6→**4.5**로 추가 축소.
+  - **겪은 함정**: 스크립트의 `public float firstPersonHeadLampRange = 4.5f;` 기본값만 바꾸고 Play해보니 실제로는 여전히 6으로 나옴 — 이 필드가 처음 추가될 때 이미 `Player.prefab`에 6으로 직렬화(baked)돼 있어서, **스크립트 쪽 기본값을 바꿔도 이미 직렬화된 프리팹 값은 자동으로 안 따라옴**(신규 컴포넌트에만 새 기본값이 적용됨). `Player.prefab`(런타임에 `LevelBuilder.playerPrefab`이 `Instantiate`하는 바로 그 에셋)의 `FirstPersonController.firstPersonHeadLampRange`를 UnityMCP로 직접 4.5로 덮어써서 해결. **교훈**: 이 프로젝트에서 이미 씬/프리팹에 값이 박힌 필드는, 코드의 기본값만 바꿔서는 반영 안 됨 — 해당 프리팹/씬 인스턴스의 값도 반드시 같이 갱신해야 함(이번 세션 초반 GameManager 사운드 클립 관련 교훈과 같은 종류의 함정).
+  - Play 모드에서 재검증: 1인칭 4.5 / 3인칭 8로 정상 전환 확인.
+
+## ✅ 최근 완료: 3인칭에서 헤드램프 시야도 좁아지는 버그 수정 (2026-08-26, 아홉 번째 후속)
+
+**요청 — "3인칭이랑 1인칭이랑 제한되는 시야 범위도 다른 거 같아, 3인칭때 안보이던게 1인칭때는 보이고, 이것도 카메라 위치 때문인 거 같은데"**: 바로 위 오디오 버그와 **원인이 완전히 동일**함 — `HeadLamp`(Spot Light)가 씬의 `Main Camera` 밑에 자식으로 붙어있어서(로컬 위치/회전 모두 원점), 1인칭에선 카메라가 플레이어 눈 위치라 딱 보이는 곳을 정확히 비췄지만, 3인칭에선 카메라가 `thirdPersonDistance`(3.6유닛)만큼 뒤로 빠지면서 헤드램프도 같이 멀어지고 각도도 달라져서, 플레이어 바로 앞인데도 비추는 원뿔(spotAngle 100°/range 8) 밖으로 벗어나 어두워지는 경우가 생겼던 것.
+- **해결**: 바로 위에서 만든 `PlayerViewAnchor`(위치=플레이어 머리 고정, 회전=실제 카메라 방향 추적)를 오디오 리스너 전용에서 **헤드램프도 같이 얹는 범용 앵커**로 확장 — 필드명도 `audioListenerAnchor`→`playerViewAnchor`로 정리. `FirstPersonController.Start()`에서 `playerCamera.GetComponentInChildren<Light>()`로 헤드램프를 찾아 `playerViewAnchor` 밑으로 재부모 지정(로컬 원점으로 리셋). 매 프레임 앵커 위치/회전을 갱신하는 기존 로직 하나로 리스너와 헤드램프 둘 다 자동으로 같이 따라감(중복 동기화 코드 없음).
+- Play 모드에서 검증: 1인칭에서 헤드램프 위치가 카메라 위치와 완전히 일치(`(60, 2.04, 24)`) → 3인칭 전환 후 카메라는 `(60, 1.63, 20.4)`로 3.6유닛 뒤로 빠졌는데 헤드램프는 `(60, 1.13, 24)`로 플레이어 머리 위치 그대로 고정된 것 확인. 콘솔 에러/경고 없음.
+
+## ✅ 최근 완료: 3인칭에서 소리가 작아지는 버그 수정 (2026-08-26, 여덟 번째 후속)
+
+**요청 — "3인칭으로 하면 소리가 작아지는 경우가 있어, 1인칭이든 3인칭이든 똑같아야 하는데"**: 원인은 `AudioListener`가 씬의 `Main Camera` 오브젝트에 그대로 붙어있었던 것 — 1인칭에선 카메라가 플레이어 머리 위치에 딱 붙어있지만, 3인칭에선 그 카메라 자체가 `thirdPersonDistance`(3.6유닛)만큼 캐릭터 뒤로 물러나 궤도 돌듯 움직이므로([FirstPersonController.cs:271](Assets/Scripts/FirstPersonController.cs:271)), 리스너(귀)도 같이 멀어져서 근접 감쇠가 걸린 사운드들이 전부 조용해졌음. 사용자가 "모델에 리스너를 넣으면 되나?"라고 물었을 때, 위치 문제는 해결되지만 3인칭은 마우스로 카메라만 자유궤도로 돌리고 캐릭터 몸체는 이동 방향으로만 서서히 회전하는 구조라(카메라 요/피치와 캐릭터 실제 회전이 서로 다름) 모델에 직접 붙이면 좌우 패닝이 화면과 어긋날 수 있다고 설명 후, "위치는 플레이어 머리에 고정 + 방향은 실제 카메라를 따라가는" 절충안을 제안했고 승인받아 구현함.
+- **해결**: `FirstPersonController.cs`에 `AudioListenerAnchor`라는 전용 자식 오브젝트를 만들고 여기에만 `AudioListener`를 둠. `Start()`에서 `Main Camera`에 원래 붙어있던 `AudioListener`는 비활성화(`enabled=false`, 리스너는 씬에 하나만 활성화돼야 해서). 매 프레임(`LateUpdate()`, 뷰모드 상관없이 항상) `anchor.position = cameraPivot.position`(=플레이어 머리 위치, 3인칭 궤도 거리와 무관하게 항상 고정) + `anchor.rotation = playerCamera.transform.rotation`(=실제 렌더링 카메라가 보는 방향, 그대로 따라감)으로 매 프레임 동기화.
+- Play 모드에서 실제 검증: 1인칭에선 앵커와 카메라 위치가 완전히 동일(`(56, 1.13, 52)`) → 3인칭으로 전환 후 카메라는 실제로 뒤로 밀려남(`(56, 1.63, 50.5)`, 아직 이징 중)인데 앵커(활성 리스너)는 플레이어 머리 위치에 그대로 고정된 것 확인, 활성 리스너는 항상 정확히 1개(`Main Camera`쪽은 비활성)인 것도 확인. 콘솔 에러/경고 없음.
+
+## ✅ 최근 완료: 스테이지별 테스트 씬 추가 (2026-08-26, 일곱 번째 후속)
+
+**요청 — "내가 직접 보고 판단할 수 있게 스테이지 별로 씬 만들어줄 수 있어?"**: 지금까지 스테이지 2/3(천장유령·팬텀고스트 등장) 이후를 확인하려면 매번 코드로 `GameManager.stage`를 강제로 바꿔서 검증했는데, 사용자가 직접 에디터에서 골라서 Play 해볼 수 있게 스테이지별 씬을 요청함.
+
+**한 것**:
+1. `LevelBuilder.cs`에 `startingStage`(기본값 1) 필드 추가. `Awake()`가 항상 `currentStage = 1`로 하드코딩하던 걸 `currentStage = startingStage`로 바꾸고, `EnsureGameManager()`에서 새로 만드는 `GameManager`의 `stage`도 `startingStage`로 맞춤(광폭화/최종스테이지 판정 등 `GameManager.Instance.stage`를 보는 로직과 어긋나지 않게). 유령/팬텀고스트 마리수, 펠릿 목표치, 맵 크기는 전부 `currentStage` 하나로 계산되는 구조라(`BuildStage()`), 이 필드 하나만 바꾸면 나머지는 자동으로 그 스테이지 난이도에 맞게 생성됨.
+2. `Stage.unity`를 통째로 복제해서 `Stage2.unity`/`Stage3.unity`/`Stage4.unity`/`Stage5.unity` 생성 — 각 씬의 `GameController`(`LevelBuilder`)에서 `startingStage`만 2/3/4/5로 다르게 설정. `Stage.unity`(기존, MainMenu의 PLAY가 로드하는 씬) 자체는 `startingStage=1`(기본값) 그대로라 정상 플레이 흐름은 안 바뀜.
+3. 4개 신규 씬을 Build Settings에 추가(`MainMenu, Stage, Stage2, Stage3, Stage4, Stage5, Ending` 순) — 안 넣으면 죽었을 때 R로 재시작(`SceneManager.LoadScene(현재씬 이름)`)이나 5스테이지 클리어 시 Ending 전환이 씬을 못 찾아서 에러남.
+4. Play 모드에서 `Stage3.unity`를 직접 로드해 검증: `GameManager.stage=3`, 일반 유령 6마리(공식 4+(3-1)=6), 천장유령 2마리(공식 max(0,3-2+1)=2), 팬텀고스트 1마리(공식 max(0,3-3+1)=1) — 전부 공식과 정확히 일치. 콘솔 에러/경고 없음.
+- **참고**: 펠릿 개수는 `pelletCountByStage`가 정확한 목표치가 아니라 "대략 그 정도로 맵을 채우는" 근사치라(코드 주석에도 명시된 기존 설계), 스테이지3 목표 90개인데 실제로는 120개가 생성됨 — 이건 이번에 만든 기능의 버그가 아니라 원래부터 있던 절차적 생성 방식의 특성.
+- **⚠️ 알아둘 것**: 이 4개 씬은 `Stage.unity`를 그대로 복제한 것이라, 나중에 `Stage.unity`에서 라이팅/앰비언트/텍스처 강도 같은 걸 다시 튜닝하면 **이 복제본들엔 자동 반영 안 됨**(수동으로 다시 복제하거나 값만 옮겨야 함) — 당장의 "스테이지별로 들어보고 판단"용 테스트 씬이지, 항상 원본과 동기화되는 씬은 아님.
+
+## ✅ 최근 완료: 천장유령 Creep/Hurricane + 팬텀고스트 소리 키움 (2026-08-26, 여섯 번째 후속)
+
+**요청 — "천장유령 기어다니는/허리케인 소리가 작다, 팬텀고스트 소리도 키워달라, 팬텀고스트 소리 한번 들려달라"**: 실제 웨이브폼을 뜯어봤더니(피크/RMS 직접 계산) 원인이 둘로 나뉨:
+- **천장유령**: `Creep`/`Hurricane` 두 클립이 **같은 AudioSource 하나를 공유**(`CeilingGhost.sirenSource`)해서, AudioSource의 `m_Volume` 하나로 두 클립을 같이 조절할 수밖에 없는 구조. 근데 `Ceiling Ghost Creep.wav`가 피크 0.567/RMS 0.0275로 원본 자체가 유독 조용했고(정상 유령 사이렌 RMS 0.08~0.09보다도 훨씬 작음), `Hurricane.wav`은 피크 0.840으로 이미 거의 꽉 차 있어서 — AudioSource 볼륨을 공통으로 올리면 Hurricane이 먼저 클리핑(찢어짐)됨. 그래서 **AudioSource 볼륨이 아니라 각 wav 파일 자체의 게인을 따로 올리는 방식**으로 해결: `Creep.wav`는 1.676배(피크 0.567→0.95), `Hurricane.wav`는 1.1545배(피크 0.840→0.97)로 각각 증폭해서 같은 경로에 덮어쓰고 재임포트(GUID 그대로라 프리팹의 클립 참조는 안 깨짐). AudioSource `m_Volume`은 1(기존값) 그대로 유지.
+- **팬텀고스트**: `hoverClip`/`cowardRunClip`/`cowardRunLoopClip` 셋 다 `PhantomGhost.sirenSource` 하나를 공유하는데, 셋 중 피크가 제일 높은 게 `Coward Ghost run.wav`(0.854)라 이게 병목 — AudioSource `m_Volume`을 0.8→**1.1**로 올림(1.1×0.854=0.939, 클리핑 여유 있음). 이번엔 파일 증폭 없이 AudioSource 볼륨만으로 충분한 여유가 있었음.
+- **"소리 한번 들려줘"**: `Phantom Ghost Hover.wav` 원본 파일을 그대로 전달함 — 파일 자체는 증폭 안 했고 게임 내 AudioSource 볼륨만 올렸으니, 실제 게임에서 들리는 소리는 전달한 파일보다 더 크게 들림.
+- Play 모드까지 안 가고 파일 리임포트 후 콘솔 에러/경고 없음, 프리팹의 클립 참조(`creepClip`/`hurricaneClip`) 정상 확인만 함 — **실제 게임 소리 볼륨감은 다음에 직접 플레이해서 재확인 필요**.
+
+## ✅ 최근 완료: 스태미나 스프린트 지속음 볼륨 축소 (2026-08-26, 다섯 번째 후속)
+
+**요청 — "스태미나 지속 소리가 너무 큰 거 같아, 스태미나 먹는 건 문제 없음"**: 스프린트 중 계속 재생되는 루프 사운드(`FirstPersonController.staminaAudioSource`, `Stamina Sprint.wav`, `Player.prefab` 루트의 AudioSource)만 대상 — 스태미나 펠릿을 먹을 때 나는 원샷 사운드(`StaminaPellet.cs`의 `eatClip`, `Stamina Pellet Eat.wav`)는 사용자가 명시적으로 문제없다고 확인해서 건드리지 않음(둘은 완전히 별개의 AudioClip/재생 경로).
+- **해결**: `Player.prefab`의 (스태미나 전용) AudioSource `m_Volume`을 0.7 → **0.35**로 절반 축소.
+- **⚠️ 아직 확인 필요**: 0.35도 감으로 잡은 값 — 실제 스프린트하면서 다른 소리(사이렌, 앰비언스 등)와 밸런스가 맞는지 확인 필요.
+
+## ✅ 최근 완료: 메인메뉴 PLAY 버튼 소리 무음 버그 수정 (2026-08-26, 네 번째 후속)
+
+**요청 — "PLAY 버튼 소리가 안 들려"**: `MainMenuUI.OnPlayClicked()`가 `sfxSource.PlayOneShot(inputClip)` 호출 직후 바로 `SceneManager.LoadScene(gameplaySceneName)`을 호출하고 있었음 — 이전에 고친 Restart 버튼과 **완전히 같은 버그**(동기 `LoadScene`이 `sfxSource`가 붙어있던 MainMenu 씬 오브젝트를 그 즉시 파괴해서 소리가 재생될 틈이 없었음). `OnHowToPlayClicked()`/`OnBackClicked()`는 씬 전환이 없어서 이 문제와 무관(정상).
+- **해결**: `GameManager.cs`에 만들어둔 것과 같은 패턴(`DontDestroyOnLoad`로 씬 전환에서 살아남는 임시 AudioSource)을 `MainMenuUI.cs`에도 자체적으로 복제해서 추가(`PlayClipAcrossSceneReload`) — `MainMenuUI`는 원래 게임플레이 쪽 클래스를 몰라도 되게 의도적으로 분리된 스크립트라서, `GameManager`의 메서드를 재사용하는 대신 똑같은 작은 헬퍼를 그대로 복제함.
+- Play 모드에서 실제 `OnPlayClicked()`를 호출해 검증: 클릭 직후(같은 프레임) 임시 사운드 오브젝트가 생성되어 재생 중인 것 확인, 씬이 완전히 `Stage`로 전환된 뒤에는 클립 길이(1.57초)만큼 지나 있어서 이미 자연 종료+자가 파괴된 상태였던 것도 확인(정상 동작). 콘솔 에러/경고 없음.
+
+## ✅ 최근 완료: 파워모드 종료 시 오라/유령 사운드가 안 멈추는 버그 수정 + 유령 소리 범위 추가 축소 (2026-08-26, 세 번째 후속)
+
+**요청 1 — "파워펠릿 지속시간이 끝나면 소리도 끝나야 하는데 계속 되고 있어"**: 원인은 `GameManager.CollectPellet()` — 마지막 남은 일반 펠릿을 먹어서 스테이지클리어로 전환될 때 `powerModeTimer = 0f;`를 직접 대입만 하고, `auraSource.Stop()`/`OnPowerModeEnd?.Invoke()`는 호출하지 않고 있었음(그 정리 로직은 `Update()`의 자연 만료 분기 안에만 있었음). 그래서 **파워모드가 아직 남아있는 상태로 그 스테이지의 마지막 펠릿을 먹으면**(꽤 흔한 상황 — 파워펠릿 먹고 돌아다니다 마지막 펠릿까지 같이 집는 경우), 파워모드 오라 루프(`Power Pellet Aura.wav`)는 영원히 안 멈추고, 각 유령의 `OnPowerModeEnd` 구독 로직(사이렌 원복)도 안 불려서 지난 세션에 추가한 겁쟁이 도망 소리(run2 루프)도 계속 재생되는 상태로 남았음. `PowerModeActive`(`powerModeTimer>0f` 계산 프로퍼티)만 보고 매 프레임 직접 폴링하는 `PhantomGhost`는 이 버그의 영향을 안 받고 정상 작동함 — 이벤트 기반인 `Ghost.cs`와 `GameManager.auraSource`만 문제였음.
+- **해결**: 정리 로직(`auraSource.Stop()` + `OnPowerModeEnd?.Invoke()`)을 `EndPowerModeAudio()`로 뽑아내서 `Update()`의 자연 만료 분기와 `CollectPellet()`의 마지막 펠릿 분기 양쪽에서 공통으로 호출하도록 수정.
+- Play 모드에서 실제 재현 검증: `ActivatePowerMode()` 호출 → 오라 재생 확인 + 유령들 사이렌이 `Coward Ghost run`으로 전환된 것 확인 → `totalPellets=1`로 만들고 `CollectPellet()`을 호출해 "파워모드 중 마지막 펠릿을 먹는" 상황을 그대로 재현 → 즉시 `auraSource.isPlaying=false`, 살아있는 모든 유령(4마리)의 사이렌이 각자의 색상 사이렌(Red/Orange/Blue/Pink)으로 정상 복귀하는 것 확인. 콘솔 에러/경고 없음.
+
+**요청 2 — "적들 소리 범위를 좀 더 줄이자"**: 직전 세션에 22→12로 한 차례 줄였던 것을 사용자 요청으로 한 번 더 축소 — `Ghost`/`CeilingGhost`/`PhantomGhost` 세 프리팹 전부 `MinDistance 2.5→2`, `MaxDistance 12→8`로 조정(헤드램프 도달거리 8과 맞춤 — 대략 눈으로 보이기 시작하는 거리쯤부터 소리도 들리도록 노림). 로그 감쇠 방식은 그대로 유지.
+- **⚠️ 아직 확인 필요**: 8도 여전히 감으로 잡은 값 — 실제 플레이로 판단해서 더 줄일지 결정 필요.
+
+## ✅ 최근 완료: Restart 사운드 무음 버그 수정 + 유령 사운드 가청 범위 축소 (2026-08-26, 새 세션 후속)
+
+**요청 1 — "죽었을 때 R로 Restart하는데 소리가 안 나"**: `GameManager.Update()`에서 `State==Lost`일 때 R키 누르면 `sfxSource.PlayOneShot(restartClip)` 호출 직후 바로 `SceneManager.LoadScene(현재씬)`을 호출하던 게 원인 — `LoadScene`은 동기 호출이라 그 즉시 현재 씬을 언로드하면서 `sfxSource`가 붙어있던 GameObject(GameManager)까지 같이 파괴돼, 사운드가 재생을 시작할 틈도 없이 잘려나갔음(클립 자체는 씬에 정상적으로 연결돼 있었음 — 재생 타이밍 버그였지 연결 누락이 아니었음).
+- **해결**: `GameManager.cs`에 `PlayClipAcrossSceneReload()` 헬퍼 추가 — 임시 GameObject를 하나 만들어 `DontDestroyOnLoad`로 씬 전환에서 살아남게 하고, 거기 AudioSource로 클립을 재생시킨 뒤 `Destroy(go, clip.length)`로 재생이 끝나면 스스로 정리되게 함. R키 로직에서 `sfxSource.PlayOneShot` 대신 이걸 호출하도록 교체.
+- Play 모드에서 리플렉션으로 직접 검증: 헬퍼 호출 → 재생 확인 → `SceneManager.LoadScene()`으로 실제 씬 리로드 → 임시 오브젝트가 살아남아 계속 재생 중인 것 확인.
+
+**요청 2 — "유령 소리 범위가 중구난방으로 들린다, 줄여줘"**: `Ghost.prefab`/`CeilingGhost.prefab`/`PhantomGhost.prefab`의 사이렌용 AudioSource가 셋 다 `MinDistance=3`/`MaxDistance=22`(로그 감쇠, 볼륨 0.8)로 동일하게 설정돼 있었음 — 맵 셀 크기 4유닛 기준 약 5.5칸 거리까지 들리는 셈인데, 유령 자체의 인식범위(`visionRange=14`, 약 3.5칸)보다도 훨씬 멀어서 유령이 플레이어를 보지도 못하는 거리에서부터 사이렌이 들렸고, 여러 유령(Red/Pink/Blue/Orange 사이렌 + 천장유령 Creep/Hurricane + 팬텀고스트 Hover)이 동시에 가청범위에 들어오기 쉬워 소리가 겹쳐서 시끄럽게 들렸던 것으로 판단.
+- **해결**: 세 프리팹 모두 `MinDistance 3→2.5`, `MaxDistance 22→12`로 축소(로그 감쇠 방식 자체는 유지 — 이미 튜닝된 근접 볼륨 느낌을 보존하면서 도달거리만 줄임). `visionRange`(14)보다 약간 짧게 잡아서, 대략 유령이 플레이어를 인지할 때쯤 소리도 들리기 시작하는 감각을 노림.
+- **⚠️ 아직 확인 필요**: 12라는 값은 감으로 잡은 시작값 — 실제 플레이로 "이 정도면 안 겹치고 방향감도 괜찮다" 싶은지 확인 필요. 여전히 시끄러우면 더 줄이거나(예: 8~10), 반대로 유령이 안 들려서 불안하면 다시 늘릴 것.
+
+## ✅ 최근 완료: 겁쟁이 유령(파워모드) 도망 사운드 run/run2 추가 (2026-08-26, 새 세션)
+
+**요청**: `Coward Ghost run.wav`/`Coward Ghost run2.wav`(신규 2개, `Coward Ghost Eat.wav`와 같은 폴더) — 파워모드로 겁쟁이가 된 유령이 도망 다니는 동안 나는 소리로, run이 먼저 재생되고 이어서 run2가 재생되게 해달라는 요청. Eat 사운드는 이미 지난 세션에 `cowardEatClip`으로 연결까지 완료돼 있었음(재확인만 함).
+
+**한 것**:
+1. `Assets/Audio/`에 두 파일 임포트.
+2. `Ghost.cs`/`PhantomGhost.cs`에 `cowardRunClip`(1회성 인트로)/`cowardRunLoopClip`(루프) 필드 추가. 기존에 색상별 사이렌(`Ghost`)/호버음(`PhantomGhost`)을 재생하던 바로 그 `sirenSource` 하나를 그대로 재사용 — 파워모드 시작 시 `cowardRunClip`을 1회 재생 후, `Update()`에서 그 클립 재생이 끝난 걸 감지하면(`!isPlaying`) `cowardRunLoopClip`으로 갈아타서 루프. 파워모드가 끝나면(시간 만료든 전부 잡아먹든) 각각 원래 사이렌/호버음으로 복귀.
+   - `Ghost.cs`는 이미 있던 `OnPowerModeStart`/`OnPowerModeEnd` 이벤트 구독 방식을 그대로 사용(`HandlePowerModeStart`에 사운드 전환 추가, 기존 `OnPowerModeEnd += UpdateVisual`이던 걸 `HandlePowerModeEnd`로 교체해 사이렌 복귀 로직도 같이 처리).
+   - `PhantomGhost.cs`는 이 이벤트 구독이 원래 없어서(매 프레임 `GameManager.Instance.PowerModeActive`를 직접 폴링하는 구조), `wasVulnerable` 필드로 프레임 단위 엣지 감지를 새로 추가(`UpdateFleeAudio()`).
+3. `Ghost.prefab`/`PhantomGhost.prefab` 양쪽 다 UnityMCP로 두 필드에 클립 연결.
+4. Play 모드에서 `GameManager.ActivatePowerMode()`를 코드로 직접 호출해 검증: 유령(Ghost)과 씬에 임시 스폰한 PhantomGhost 둘 다 파워모드 시작 즉시 `Coward Ghost run`으로 전환 → 몇 초 후 자동으로 `Coward Ghost run2`(루프)로 전환 확인 → `powerModeTimer`를 리플렉션으로 0에 가깝게 만들어 파워모드를 강제 종료시켜 각각 `Orange Ghost Siren`/`Phantom Ghost Hover`로 정상 복귀하는 것까지 확인. 콘솔 에러/경고 없음.
+
+**⚠️ 아직 확인 필요**: run→run2 전환 타이밍이나 볼륨 밸런스는 실제 사람이 파워모드를 플레이로 발동시켜 들어보고 판단 필요(이번엔 코드로 강제 발동시켜 로그만 확인함). 커밋도 아직 안 됨(아래 체크리스트 참고).
+
+## 🔖 다음 세션 시작 체크리스트 (2026-08-26 세션 끝, 이 항목을 가장 먼저 읽을 것)
+
+**지금 바로 확인할 것 — 커밋 상태**: `git status`가 아래를 전부 미커밋(untracked/modified)으로 보여줌 — Ghost/CeilingGhost/PhantomGhost/Player.prefab, Ending/MainMenu/Stage.unity, CeilingGhost/FirstPersonController/GameManager/Ghost/LevelBuilder/MainMenuUI/Pellet/PhantomGhost/PowerPellet/StaminaPellet.cs, 신규 `Assets/Scripts/AudioCrossfader.cs`, 신규 `Assets/Audio/`(사운드 파일 21개). **엔딩씬 버그수정+5스테이지 재설계+유령 밸런스 조정까지는 이미 커밋됨(`ba8d76f`)** — 그 이후(사운드 시스템 전체)가 전부 미커밋 상태. 커밋 요청이 오면 이 문서의 "✅ 최근 완료: 사운드 시스템 전면 구축" 섹션을 커밋 메시지 근거로 사용할 것. `pacman_sfx_reference.mp4`(프로젝트 루트)는 게임 에셋이 아니라 커밋 대상 아님.
+
+**가장 최근에 한 일 (2026-08-26)**: **게임에 사운드를 처음으로 전부 연결함**(그 전까진 사운드 자체가 아예 없었음). 총 21개 오디오 파일(`Assets/Audio/`) — 메인메뉴 BGM/버튼음, 스테이지 기본↔추격 앰비언스 크로스페이드, 스테이지클리어/사망/재시작 SFX, 파워모드 오라, 엔딩 BGM, 유령별(Red/Pink/Blue/Orange) 시야 사이렌, 천장유령 순찰↔허리케인킥 전환음, 팬텀고스트 호버음, 유령 잡아먹을 때 소리, 펠릿 3종 먹는 소리, 스태미나 스프린트 소리. 상세는 아래 "✅ 최근 완료: 사운드 시스템 전면 구축" 섹션 참고.
+
+**⚠️ 다음 세션에서 이어갈 것**:
+1. **git 커밋 안 됨** — 위 항목 참고, 요청 오면 바로 커밋.
+2. Notion "3D팩맨" 프로젝트 기록 페이지에 이번(2026-08-26) 사운드 작업 아직 미반영 — 다음에 업데이트할 것.
+3. 사운드 볼륨/거리 감쇠(`minDistance=3`/`maxDistance=22`) 전부 감으로 잡은 값 — 실제로 오래 플레이하면서 밸런스 확인 필요. 특히 유령 4종 사이렌이 동시에 들릴 때 시끄럽지 않은지, 파워모드 오라와 앰비언스가 같이 들릴 때 안 겹치는지 확인.
+4. "유령 잡아먹기(Coward Ghost Eat)" 사운드는 필드 연결만 확인했고 실제 파워모드 중 포획 순간을 Play로 직접 재현해서 듣는 것까진 못 함(테스트 중 파워모드 타이머가 먼저 끝나버림) — 다음에 재확인.
+5. `Assets/Audio/`의 나머지 미사용 파일은 없음(다운로드 폴더에 있던 21개 전부 다 씀) — 원본은 `C:\Users\KGA01\Downloads\팩맨 사운드\`에 있으니 참고.
+
+**(이전 세션들 요약, 참고용)**: 엔딩 씬(`Ending.unity`, 춤추는 팩맨+아치형 타이틀+폭죽), 시작화면(`MainMenu.unity`), 벽을 투과하는 `PhantomGhost` 전부 완성. 이번 세션(2026-08-26) 전반부엔: ① `ArcText`/`EndingSceneSetup`이 Play할 때마다 손으로 조정한 배치를 초기화하던 버그를 `autoGenerate` 토글로 수정 ② 엔딩 씬에 FloorHex/WallNeon 텍스처+대형 배경벽 추가(폭죽이 안 가려지게 거리 조정) ③ **스테이지를 9개→5개로 재설계**(펠릿 30/60/90/120/150, 천장유령 2스테이지부터+1, 팬텀고스트 3스테이지부터+1) ④ 씬 이름 `Stage1`→`Stage` 리네임(하드코딩된 참조 수정) ⑤ 유령 광폭화 시작 스테이지 4→2, 시야범위 10→14, 헤드램프 거리 18→8. 상세는 아래 "✅ 최근 완료: 엔딩/시작화면 버그 수정 + 5스테이지 재설계" 섹션 참고. 이 내용은 이미 커밋(`ba8d76f`)됨.
 
 **완료 + 검증된 것** (UnityMCP로 Play 모드 스크린샷/코드 실행까지 해서 확인함):
-- 글로우 라이트 최종값(플레이어 9, 유령 15~18, 천장유령 22~26 등 — 아래 섹션 참고), 카메라에 붙는 `HeadLamp`(Spot Light, intensity 6/range 18)로 캐릭터 기본 가시성 확보.
+- 글로우 라이트 최종값(플레이어 9, 유령 15~18, 천장유령 22~26 등 — 아래 섹션 참고), 카메라에 붙는 `HeadLamp`(Spot Light, intensity 6/range **8**, 2026-08-26에 18→8로 축소 — 위 체크리스트 참고)로 캐릭터 기본 가시성 확보.
 - 앰비언트 `Flat (0.18, 0.2, 0.26)` + 리플렉션 인텐시티 0.15 — 실내 미로용으로 하늘 스카이박스 앰비언트를 대체.
 - VARCO/프로시저럴 텍스처: 벽=`WallStripe.png`(직접 코드로 그린 줄무늬, 위/아래 프레임에 붙임, 중간 두 줄 간격 넓힘), 천장=`WallNeon.png`(원래 벽에 쓰던 격자무늬 재활용), 바닥=`FloorHex.png` — 전부 `LevelBuilder.cs`의 `wallNeonTexture`/`ceilingNeonTexture`/`floorNeonTexture` 필드로 연결됨.
 - **벽 큐브 UV 버그**: Unity 기본 Cube의 `-Z` 방향 면만 텍스처 V좌표가 뒤집혀 있어서 코너마다 줄무늬가 안 맞던 것 수정(`LevelBuilder.GetWallCubeMesh()`).
@@ -50,6 +221,45 @@
      - `CeilingGhost.prefab`: intensity 22→**26**, range 3.8→**6.5**
   - **주의(물리적 한계)**: Point Light는 역제곱 감쇠라서, 아주 먼 거리에서도 뚜렷하게 보이려면 근접 밝기도 같이 폭증해야 함(비현실적) — 그래서 이번엔 "웬만큼만" 늘렸음. 실제 플레이에서 "이 정도면 코너 너머로 빛이 비쳐 미리 알아챌 만하다" 싶은지, 아니면 여전히 부족/과한지는 사용자가 직접 확인 후 range/intensity를 더 조정해야 함. **아직 Play 모드로 검증 못 함.**
   - 이 작업은 UnityMCP(`manage_prefabs modify_contents`)로 직접 라이브 반영 + 저장했고, 콘솔 에러/경고 없음 확인함.
+
+## ✅ 최근 완료: 사운드 시스템 전면 구축 (2026-08-26)
+
+**배경**: 사용자가 "팩맨 사운드" 폴더에 fal.ai 등으로 미리 만들어둔 오디오 파일들을 두 번에 나눠서 주고 "이거 다 적용해줘"라고 요청 — 1차 8개(메인메뉴 BGM, UI 버튼음 2종, 스테이지 기본/추격 앰비언스, 스테이지클리어, 사망, 엔딩 BGM), 2차 13개(유령별 사이렌 4종, 천장유령 순찰/허리케인 2종, 팬텀고스트 호버, 유령 잡아먹기, 펠릿 3종, 파워모드 오라, 스태미나 스프린트). 그 전까지 이 프로젝트엔 사운드 재생 코드가 전혀 없었음.
+
+**한 것**:
+1. `Assets/Audio/`에 21개 파일 임포트.
+2. **MainMenu**: `MainMenuUI.cs`에 `sfxSource`+`inputClip`(Play/How To Play)/`backClip`(Back) 추가, Canvas에 BGM용 AudioSource(루프)+SFX용 AudioSource 2개 부착.
+3. **GameManager**: `sfxSource`(원샷: 스테이지클리어/사망/재시작)와 `auraSource`(파워모드 지속시간 동안 루프) 추가. `ActivatePowerMode()`/파워모드 타이머 만료 지점에서 오라 시작/정지.
+4. **AudioCrossfader.cs**(신규 스크립트) — `GameController`에 부착, 두 개의 항상 재생 중인 루프 AudioSource(기본 앰비언스/추격 앰비언스)의 볼륨을 `GameManager.PlayerBeingChased` 값에 따라 `Mathf.MoveTowards`로 부드럽게 크로스페이드. `PlayerBeingChased`는 `Ghost.cs`/`PhantomGhost.cs`가 매 프레임 플레이어를 시야에 두면 `GameManager.ReportPlayerSeen()`을 호출해서 갱신(파워모드와 무관하게 "누군가 날 보고 있으면" 켜짐).
+5. **유령별 사이렌**: `Ghost.prefab`에 `sirenSource`(3D, `spatialBlend=1`, `minDistance=3`/`maxDistance=22`) + `sirenClipsByColor`(4개, `LevelBuilder.ghostColors` 순서와 동일: Red/Pink/Blue/Orange) 추가 — `Activate()`에서 `modelIndex`에 맞는 클립을 골라 루프 재생. `fromCeiling`(천장유령이 착지해서 된 Ghost)일 땐 이 로직을 건너뜀(천장유령은 자기 전용 사운드를 씀).
+6. **천장유령**: `CeilingGhost.prefab`에 AudioSource 하나를 `CeilingGhost.sirenSource`/`Ghost.sirenSource`가 함께 참조하도록 연결(둘 다 같은 컴포넌트를 가리킴 — 동시에 둘 다 재생될 일이 없어서 하나로 충분). 순찰 중(`Start`/`InitRising`)엔 Creep 루프, 착지해서 지상 추격 시작(`LandAndBecomeGhost`)하면 Hurricane 루프로 전환, 다시 천장 복귀(`Ghost.ReturnToCeiling` → `CeilingGhost.StopSiren()`+`InitRising()`)하면 Creep으로 복귀.
+7. **팬텀고스트**: `PhantomGhost.prefab`에 `sirenSource`+`hoverClip`(방황/추격 내내 루프) + `cowardEatClip` 추가.
+8. **유령 잡아먹기 공용 사운드**: `Ghost.cs`/`PhantomGhost.cs`의 `TeleportToRandomSpawn()`(파워모드 중 유령이 플레이어에게 닿으면 호출됨) 시작 지점에서 `AudioSource.PlayClipAtPoint(cowardEatClip, transform.position)` — 위치 기반 원샷이라 유령이 순간이동해도 사운드는 원래 잡힌 자리에서 재생됨.
+9. **펠릿류**: `Pellet`/`PowerPellet`/`StaminaPellet`은 프리팹이 아니라 `LevelBuilder.SpawnPickups()`가 코드로 직접 `AddComponent`하는 구조라, 클립 참조를 `LevelBuilder`(신규 필드 `pelletEatClip`/`staminaEatClip`/`powerPelletEatClip`)에 걸어두고 `AddComponent<Pellet>().eatClip = pelletEatClip;`처럼 생성 직후 바로 넘겨줌. 먹는 순간 `AudioSource.PlayClipAtPoint`로 원샷.
+10. **스태미나**: `Player.prefab`에 2D(`spatialBlend=0`) AudioSource 추가, `FirstPersonController.cs`가 `IsSprinting`이 바뀌는 프레임에만 루프 시작/정지(매 프레임 `Play()`를 부르지 않도록 `wasSprinting`으로 엣지 감지).
+
+**⚠️ 겪은 버그 — GameManager는 Play할 때마다 통째로 파괴되고 새로 생성됨**: `LevelBuilder.EnsureGameManager()`가 (이유는 위 "중요 버그와 교훈" 5번 참조) 기존 GameManager를 항상 `DestroyImmediate` 후 `new GameObject("GameManager").AddComponent<GameManager>()`로 새로 만듦 — 씬에 미리 배치해둔 GameManager 오브젝트에 사운드 클립을 Inspector로 연결해봤자 Play 시작과 동시에 전부 사라짐(Play 모드에서 직접 확인: `gm.sfxSource`가 `null`). **해결**: 클립 참조를 파괴되지 않는 `LevelBuilder`로 옮기고(`stageClearClip`/`playerDeathClip`/`restartClip`/`powerAuraClip` 필드 추가), `EnsureGameManager()`가 새 GameManager를 만드는 바로 그 지점에서 코드로 AudioSource를 붙이고 클립을 대입하도록 수정. **교훈**: 이 프로젝트에서 GameManager에 뭔가(특히 참조 필드)를 새로 추가할 땐, 씬에 미리 배치된 GameManager 오브젝트에 Inspector로 값을 넣는 것만으론 부족함 — `EnsureGameManager()`도 반드시 같이 고쳐야 살아남음. Player/Ghost/CeilingGhost/PhantomGhost는 반대로 매번 `Instantiate(prefab, ...)`라서 프리팹에 미리 구워두면 그대로 살아남음(이쪽은 문제 없었음).
+
+**⚠️ 겪은 것 — 새 스크립트 파일이 원인 불명으로 컴파일에서 계속 누락됨**: 처음에 `AmbienceController.cs`라는 이름으로 파일을 만들었는데, `.meta` 생성/`AssetDatabase.Refresh(ForceUpdate)`/`Assets > Refresh` 메뉴 실행/`Library/ScriptAssemblies` 통째로 삭제 후 강제 풀리빌드까지 다 해봐도 **그 파일 하나만** 계속 `Assembly-CSharp.dll`에 안 들어감(같은 세션에 만든 다른 새 파일들은 전부 정상 컴파일됨, 컴파일 에러도 전혀 없이 조용히 누락). DLL을 직접 바이트로 새로 로드해서 타입 목록을 확인해도 없었고, `execute_code`로 그 타입을 직접 참조하는 코드를 실행하면 "타입을 찾을 수 없음" 컴파일 에러가 남. **해결**: 원인 규명은 포기하고 클래스 이름을 `AudioCrossfader`로 바꿔서 새로 만들었더니 첫 시도에 바로 정상 컴파일됨. **교훈**: 새 스크립트 파일이 몇 번을 새로고침해도 컴파일에 안 잡히면(다른 새 파일들은 잘 잡히는데 그 파일만), 원인을 깊이 파기보다 **그냥 파일/클래스 이름을 바꿔서 다시 만들어보는 게 훨씬 빠름** — 이 프로젝트(또는 이 MCP 환경)에서 특정 이름/GUID 조합이 어떤 이유로든 "간힌" 상태가 될 수 있는 것으로 보임.
+
+**다음에 할 일**: 위 "다음 세션 시작 체크리스트"의 1~4번 참고 (커밋, Notion 반영, 볼륨 밸런스 실플레이 검증, 유령 잡아먹기 사운드 실제 청취 확인).
+
+## ✅ 최근 완료: 엔딩/시작화면 버그 수정 + 5스테이지 재설계 (2026-08-25~26, 같은 세션 전반부)
+
+**배경**: 여러 개의 개별 요청이 이어진 세션 — 아치형 타이틀/배경벽 위치가 Play할 때마다 리셋되는 버그 리포트 2건, 엔딩 씬 텍스처/배경벽/폭죽 가시성 요청, 스테이지 구성 관련 질문 여러 개, 5스테이지 재설계 요청, 씬 리네임 확인 요청, 유령 밸런스(광폭화/시야/헤드램프) 조정 요청이 순서대로 들어옴.
+
+**한 것**:
+1. **ArcText/EndingSceneSetup 위치 리셋 버그**: 둘 다 `Awake()`가 조건 없이 `Build()`/`Generate()`를 매번 실행해서, 에디터에서 손으로 조정한 배치(아치형 타이틀 위치, 배경벽 위치)가 Play할 때마다 초기화됐음. `EndingSceneSetup`엔 이미 있던 `autoGenerate` 토글 패턴을 `ArcText`에도 추가하고, 최종 배치 후 둘 다 꺼서 고정.
+2. **엔딩 씬 비주얼**: 발판에 FloorHex, 배경에 신규 대형 배경벽(WallNeon) 텍스처 적용. 배경벽이 폭죽 스폰 범위(`FireworksSpawner`의 z 8~18)를 가려버려서 벽을 z=20까지 밀고 화면을 꽉 채우도록 확대(14×8 → 60×30)해서 검은 여백과 폭죽 가림 문제를 동시 해결.
+3. **스테이지 9개 → 5개 재설계**: `GameManager.finalStage=5`, `LevelBuilder.pelletCountByStage={30,60,90,120,150}`. 천장유령/팬텀고스트를 "기존 방식(기본값+N스테이지마다 +1)"에서 "N스테이지부터 시작, 매 스테이지 +1"(`ceilingGhostStartStage=2`, `phantomGhostStartStage=3`) 방식으로 공식 자체를 변경. 실제 Play로 5스테이지 전부 돌려 유령 수·펠릿 수를 표로 검증(1=4마리/0/0 ~ 5=8마리/4/3).
+4. **스테이지 클리어 사운드/텍스트가 마지막 스테이지에서 안 보이던 문제**(사운드 작업 중 같이 발견): 5스테이지 클리어 시 딜레이 없이 바로 `Ending` 씬으로 넘어가던 걸, 다른 스테이지와 똑같이 `stageClearDelay`를 거치도록 통일(`GameManager.CollectPellet`/`Update` 재구조화).
+5. **씬 이름 `Stage1`→`Stage` 리네임 확인**: GUID는 유지되어 대부분 안전했지만, `MainMenuUI.gameplaySceneName`에 `"Stage1"`이 문자열로 하드코딩되어 있던 걸 발견해 `"Stage"`로 수정(안 고쳤으면 시작화면 Play 버튼이 씬을 못 찾았을 것).
+6. **유령 밸런스 조정**: 광폭화(berserk) 시작 스테이지 4→2(**팬텀고스트에는 이 로직 자체가 없었던 것도 발견해서 신규 추가**), 헤드램프 조명거리 18→12→8(2단계로 나눠서), 유령/팬텀고스트 인식(추격 시작) 범위 `visionRange` 10→14.
+7. **사운드 참고용 하이라이트 영상 제작**: 사용자가 직접 녹화한 플레이 영상 2개(구글 필터 없이 ffmpeg로 초 단위 프레임 스캔)에서 펠릿먹기/사망/파워모드/유령조우/스테이지클리어 5장면의 정확한 타임스탬프를 찾아내 10.4초 하이라이트 영상(`pacman_sfx_reference.mp4`)으로 잘라 전달(fal.ai로 효과음 생성할 때 참고용 — 이후 사용자가 직접 준비해온 사운드 파일로 대체되어 fal.ai는 결국 안 씀).
+
+**배운 것/멋진 점**: ffmpeg `-ss`를 `-i` 뒤에 둬도 이 프로젝트의 화면 녹화 파일(가변 프레임레이트)에서는 여전히 부정확할 수 있었음 — `select='between(t,...)'` 필터로 처음부터 순차 디코딩해서 잘라내는 방식이 훨씬 신뢰할 수 있었음.
+
+**다음에 할 일**: 위 "다음 세션 시작 체크리스트" 참고.
 
 ## ✅ 최근 완료: VARCO 네온 벽/헥사곤 바닥 텍스처를 기존 절차적 맵에 적용 (2026-08-24)
 
@@ -480,7 +690,7 @@
 
 ## 아키텍처 핵심 개념
 
-- **모든 것이 런타임에 절차적으로 생성됨.** `Assets/Scenes/Stage1.unity`(예전 이름 SampleScene, 사용자가 리네임함)에는 `GameController`(LevelBuilder 부착) 오브젝트 하나만 있고, Play를 누르는 순간 `LevelBuilder.Awake()`가 미로/벽/천장/펠릿/플레이어/유령을 전부 코드로 생성합니다.
+- **모든 것이 런타임에 절차적으로 생성됨.** `Assets/Scenes/Stage.unity`(예전 이름 SampleScene → Stage1 → 2026-08-26에 Stage로 재리네임, 전부 사용자가 직접 함)에는 `GameController`(LevelBuilder 부착) 오브젝트 하나만 있고, Play를 누르는 순간 `LevelBuilder.Awake()`가 미로/벽/천장/펠릿/플레이어/유령을 전부 코드로 생성합니다. `MainMenu.unity`(시작화면) → `Stage.unity`(실제 게임, 5스테이지) → `Ending.unity`(5스테이지 클리어 시)로 이어지는 3개 씬 구조.
 - **실제 3D 모델(VARCO 3D)이 적용됨** — `Assets/VARCO3DImports/`에 있는 USDZ 모델(Player=Smiling Pac-Man, 유령4종=Red/Pink/3D Orange/3D Blue, 파워모드용=Blue Ghost Plush, 천장유령=Riveted Metal Monster)이 `Player.prefab`/`Ghost.prefab`/`CeilingGhost.prefab`에 **에디터에서 미리 자식으로 박아넣어져 있음**(런타임 계산 없음, 캡슐 렌더러는 프리팹에서 영구 비활성화). 유령은 색상별 모델 4개를 전부 자식으로 가지고 있고 `Ghost.modelIndex`로 그중 하나만 활성화함.
 - **Play할 때마다 완전히 새로 랜덤 생성** — 미로 모양, 펠릿 배치, 플레이어·유령 시작 위치 전부. (초반엔 "고정된 편집 가능한 템플릿"으로 만들었다가, 사용자가 다시 랜덤화를 요청해서 되돌렸습니다.)
 - 에디터에서 Play 없이 미리보기를 하고 싶으면 `GameController`의 `LevelBuilder` 컴포넌트 우클릭 → **"Generate Maze Now"** (ContextMenu). 단, Play를 누르면 그 내용은 무시되고 새로 랜덤 생성됩니다.
@@ -500,7 +710,8 @@
 | `FirstPersonController.cs` | 플레이어 이동, 마우스 시점, 걷기/달리기+스태미나, F키로 1인칭↔3인칭 전환, 3인칭 카메라 벽 충돌 회피(스무딩 포함). |
 | `Ghost.cs` | 일반 유령 AI. 성격 4종(0=정면추격, 1=매복, 2=측면, 3=소심), BFS 경로로 이동, 같은 칸에 들어오면 플레이어 정확한 위치로 직진(벽 붙기 대응), 파워모드 중엔 도망 후 접촉 시 랜덤 위치로 텔레포트. |
 | `CeilingGhost.cs` | 천장 순찰 유령. 플레이어와 같은 칸(수평 좌표 일치)이 되면 낙하 → 일반 Ghost로 전환. |
-| `Pellet.cs` / `PowerPellet.cs` / `StaminaPellet.cs` | 흰색 점수 펠릿 / 노란 파워펠릿(유령 처치 가능) / 초록 스태미나 펠릿(스태미나 완충). |
+| `Pellet.cs` / `PowerPellet.cs` / `StaminaPellet.cs` | 흰색 점수 펠릿 / 노란 파워펠릿(유령 처치 가능) / 초록 스태미나 펠릿(스태미나 완충). 각각 `eatClip`(먹는 소리, `LevelBuilder`가 생성 직후 대입)을 가짐. |
+| `AudioCrossfader.cs` | (2026-08-26 신규) `GameController`에 부착. 기본/추격 앰비언스 두 루프의 볼륨을 `GameManager.PlayerBeingChased`에 따라 크로스페이드. |
 
 ## 지금까지 구현/수정한 기능 (시간순 요약)
 
@@ -579,12 +790,14 @@
 ## 현재 밸런스 수치 (대략)
 
 - 플레이어: 반지름 0.3, 키 1.2 / 걷기 2.2, 달리기 6.5
-- 유령: 반지름 0.6, 키 2.6 / 기본속도 **2.0**(걷기속도 2.2보다 살짝 느림 — 스태미나 락아웃 중에도 거리가 안 좁혀지게 하려는 의도적 설계, 위 교훈 7번 참조), catchRadius 0.9. 같은 칸에서 플레이어를 직진 추격할 때 `Vector3.SmoothDamp`로 약간의 회전 관성(`directChaseSmoothTime=0.12`). 광폭화(`berserkStartStage=4`부터, 최대 +50%→속도 3.0)는 스테이지 4 이전엔 비활성.
+- 유령: 반지름 0.6, 키 2.6 / 기본속도 **2.0**(걷기속도 2.2보다 살짝 느림 — 스태미나 락아웃 중에도 거리가 안 좁혀지게 하려는 의도적 설계, 위 교훈 7번 참조), catchRadius 0.9. 같은 칸에서 플레이어를 직진 추격할 때 `Vector3.SmoothDamp`로 약간의 회전 관성(`directChaseSmoothTime=0.12`). 광폭화(2026-08-26에 `berserkStartStage` 4→**2**로 변경, 최대 +50%. 팬텀고스트에도 동일 로직 신규 추가됨)는 스테이지 2 이전엔 비활성.
 - 스태미나: 최대**130**, 드레인 28/s, 회복 **7**/s, 0이 되면 15% 찰 때까지 스프린트 잠금
 - 안개: Linear, 5~16유닛에서 어두워짐
-- **스테이지별 점수 펠릿 목표(`pelletCountByStage`)**: 1=30, 2=50, 3=80, 4=100, 5=120, 6=150, 7=170, 8=190, 9=210 (스테이지 10 이상은 9의 값 유지, 무한 반복). 파워펠릿=목표의 10%, 스태미나펠릿=목표의 30%. **맵 크기(rooms)는 이 목표치에서 역산**(`RoomsForOpenCellTarget`) — 실제 배치되는 펠릿 수는 안전 마진 때문에 목표보다 대략 10~16% 더 많게 나옴(의도된 동작).
-- 유령 수: 스테이지 1에 4마리, 스테이지당 +1마리(9마리째면 12마리). 천장유령: 스테이지 1에 1마리, 2/4/6/8마다 +1(스테이지9엔 5마리).
-- **유령 시야/추격 시스템**: `visionRange=10`(수평 거리, 이 범위 안에 플레이어가 들어오면 추격 시작), `chaseMemoryDuration=3`초(범위를 벗어나도 이 시간 동안은 마지막 위치 기억하고 계속 추격, 그 후엔 `Wander()`로 전환). 같은 셀에 있을 때의 직진 추격(`inPlayerCell`)은 시야와 무관하게 항상 작동(바로 붙어있는데 "안 보인다"는 건 부자연스러워서 예외).
+- **스테이지별 점수 펠릿 목표(`pelletCountByStage`, 2026-08-26에 9스테이지→5스테이지로 재설계)**: 1=30, 2=60, 3=90, 4=120, 5=150 (5스테이지 클리어 = 게임 클리어 → `Ending` 씬 전환, 더 이상 10+ 반복 없음). 파워펠릿=목표의 10%, 스태미나펠릿=목표의 30%. **맵 크기(rooms)는 이 목표치에서 역산**(`RoomsForOpenCellTarget`) — 실제 배치되는 펠릿 수는 안전 마진 때문에 목표보다 꽤 많게 나옴(스테이지3 실측 119~121개, 목표 90 — 의도된 동작, 사용자가 "왜 다르냐" 질문해서 재확인함).
+- 유령 수: 스테이지 1에 4마리, 스테이지당 +1마리(스테이지5=8마리). 천장유령/팬텀고스트(2026-08-26에 공식 변경, "N스테이지부터 시작 + 매 스테이지 +1"): 천장유령은 `ceilingGhostStartStage=2`부터 1마리+매 스테이지 +1(스테이지5=4마리), 팬텀고스트는 `phantomGhostStartStage=3`부터 1마리+매 스테이지 +1(스테이지5=3마리).
+- **유령 시야/추격 시스템**: `visionRange=14`(2026-08-26에 10→14로 확대, 수평 거리, 이 범위 안에 플레이어가 들어오면 추격 시작), `chaseMemoryDuration=3`초(범위를 벗어나도 이 시간 동안은 마지막 위치 기억하고 계속 추격, 그 후엔 `Wander()`로 전환). 같은 셀에 있을 때의 직진 추격(`inPlayerCell`)은 시야와 무관하게 항상 작동(바로 붙어있는데 "안 보인다"는 건 부자연스러워서 예외).
+- **카메라 헤드램프(Spot Light)**: 도달거리 `range`가 2026-08-26에 18→12→8로 축소(플레이어 시야는 가깝게, 대신 유령 인식범위(위 `visionRange`)는 넓혀서 "안 보이는데 소리/사이렌으로 먼저 다가오는 걸 느끼는" 긴장감을 의도).
+- **사운드(2026-08-26 신규, 아래 "사운드 시스템 전면 구축" 섹션 상세 참고)**: 유령 4색 각각 고유 사이렌(3D, `minDistance=3`/`maxDistance=22`) — 안 보여도 소리로 방향/거리 인지 가능하도록.
 - **천장유령 왕복 사이클**: `CeilingGhost`가 낙하해서 `Ghost`가 되면 `fromCeiling=true`로 표시됨. 이 유령이 시야 시스템에 의해 추격을 포기하는 순간(`Wander()`로 넘어가는 대신) `LevelBuilder.SpawnCeilingGhostAt()`으로 자신을 파괴하고 준 위치(지상)에 `CeilingGhost`를 새로 생성 → `CeilingGhost.Phase.Rising`으로 하강(0.5초 Lerp)과 대칭인 상승 애니메이션 후 순찰 재개. 색상(`color`)은 유지됨. 파워모드 중엔 천장유령이 플레이어 위에서도 낙하하지 않음(도망갈 대상 위에 내려올 이유가 없어서).
 - **파워펠릿 → 전원 도망**: `GameManager.OnPowerModeStart` 이벤트에 `Ghost.HandlePowerModeStart()`가 구독되어, 파워펠릿을 먹는 즉시 모든 유령이 `PickNewDirection()`을 재호출해 도망 방향을 다시 계산함(원래는 다음 셀 도착 시점까지 기다려야 반응했음). 이 작업 중 `FleeFrom()`이 쓰던 `ValidOptions()`의 "제자리 반전(U턴) 금지" 규칙 때문에 도망쳐야 할 방향이 마침 반전 방향이면 못 가는 실제 버그도 발견해서 `ValidOptions(allowReverse: true)`로 도망칠 때만 반전 허용하도록 같이 고침.
 
@@ -616,7 +829,7 @@
 - 시야범위(10)/추격기억(3초) 수치가 실제 플레이에서 체감상 적절한지 확인 필요 — 너무 짧으면 위협이 안 느껴지고 너무 길면 예전이랑 다를 게 없음
 - 새로 붙인 VARCO 모델들 크기(에디터에 구울 때 기준으로 쓴 목표 높이: 유령 1.5, 천장유령 1.6, 플레이어 body 1.0) — 스크린샷상으론 자연스러워 보였지만 실측 바운즈 계산에서 약간의 오차가 있었음(원인 미조사, 육안상 문제 없어서 넘어감). 실제 플레이해보고 너무 크거나 작으면 각 프리팹을 열어 모델 자식들의 스케일을 직접 조정할 것(이제 런타임 계산이 아니라 프리팹에 고정값으로 박혀있음)
 - ~~천장유령 모델(Riveted Metal Monster)에 Animator/Controller가 있는데~~ → 2026-08-21 리메시로 뼈대/Animator가 없어짐 → **같은 날 사용자가 Mixamo로 재리깅 + Crawl/Hurricane Kick 애니메이션 적용 완료**(위 항목 참조). 완전히 해결됨.
-- 사운드/음악 없음
+- ~~사운드/음악 없음~~ → 2026-08-26에 21개 사운드 전부 연결 완료(위 "사운드 시스템 전면 구축" 섹션 참고). 볼륨 밸런스는 아직 실플레이 검증 전.
 - 이번 세션 후반부에 새로 짠 것들(유령 추격 방향 회전 `turnSpeed=540`, 3인칭 자유 카메라 `cameraYaw`, 3인칭 이동-시 캐릭터 회전 `thirdPersonTurnSpeed=540`, 천장유령 착지/복귀 시 같은 오브젝트 재사용) 전부 코드 레벨 + 짧은 Play 테스트로는 확인했지만, 실제로 오래 플레이해보면서 느낌(회전 속도가 너무 빠르거나 느리지 않은지, 3인칭 카메라 조작감 등)을 검증받지 못함
 - **(2026-08-21 추가) WebGL 빌드 마무리 필요**: 에디터 재시작 → `manage_build(action="build", target="webgl", ...)`로 재빌드 → 이번엔 `report.steps`의 에러까지 확인 → 브라우저에서 실제 로드 테스트 → itch.io 업로드
 - **(2026-08-21 추가) `Packages/manifest.json`의 로컬 절대경로 패키지 의존성**(`com.ncai.varco3d.bridge`, `C:/Users/KGA01/Downloads/...`) 아직 안 고침 — 다른 컴퓨터에서 클론하면 깨질 수 있음

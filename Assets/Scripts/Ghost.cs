@@ -72,6 +72,22 @@ public class Ghost : MonoBehaviour
     public GameObject scaredModelInstance;
     public int modelIndex;
 
+    [Header("Audio")]
+    // Per-personality-color siren, indexed to match LevelBuilder.ghostColors - lets the player
+    // recognize and locate a specific ghost by ear before it's in view. Left empty on the
+    // ceiling-ghost composite prefab, which uses CeilingGhost's own creep/hurricane sounds instead
+    // (see the !fromCeiling guard in Activate()).
+    public AudioSource sirenSource;
+    public AudioClip[] sirenClipsByColor;
+    // Power-mode flee sound, played on the same sirenSource in place of the color siren: the short
+    // cowardRunClip plays once, then Update() below hands off to the looping cowardRunLoopClip for
+    // the rest of power mode. Falls back to looping cowardRunLoopClip directly if cowardRunClip is
+    // unset, and to leaving the color siren playing if neither is set.
+    public AudioClip cowardRunClip;
+    public AudioClip cowardRunLoopClip;
+    // One-shot played at this ghost's position the moment it gets eaten during power mode.
+    public AudioClip cowardEatClip;
+
     static readonly Vector2Int[] Dirs = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
 
     // Every currently-active (enabled) ground-chasing Ghost, for the separation nudge below. A
@@ -110,7 +126,7 @@ public class Ghost : MonoBehaviour
         if (GameManager.Instance != null)
         {
             GameManager.Instance.OnPowerModeStart -= HandlePowerModeStart;
-            GameManager.Instance.OnPowerModeEnd -= UpdateVisual;
+            GameManager.Instance.OnPowerModeEnd -= HandlePowerModeEnd;
         }
     }
 
@@ -121,7 +137,7 @@ void Start()
         if (GameManager.Instance != null)
         {
             GameManager.Instance.OnPowerModeStart += HandlePowerModeStart;
-            GameManager.Instance.OnPowerModeEnd += UpdateVisual;
+            GameManager.Instance.OnPowerModeEnd += HandlePowerModeEnd;
         }
     }
 
@@ -145,6 +161,14 @@ void Start()
             lastSeenPlayerTime = Time.time;
         PickNewDirection();
         UpdateVisual();
+
+        if (!fromCeiling && sirenSource != null && sirenClipsByColor != null
+            && modelIndex >= 0 && modelIndex < sirenClipsByColor.Length && sirenClipsByColor[modelIndex] != null)
+        {
+            sirenSource.clip = sirenClipsByColor[modelIndex];
+            sirenSource.loop = true;
+            sirenSource.Play();
+        }
     }
 
     // Without this, a ghost already mid-path toward the player wouldn't actually start fleeing
@@ -155,6 +179,37 @@ void Start()
     {
         UpdateVisual();
         PickNewDirection();
+
+        if (!fromCeiling && sirenSource != null)
+        {
+            if (cowardRunClip != null)
+            {
+                sirenSource.clip = cowardRunClip;
+                sirenSource.loop = false;
+                sirenSource.Play();
+            }
+            else if (cowardRunLoopClip != null)
+            {
+                sirenSource.clip = cowardRunLoopClip;
+                sirenSource.loop = true;
+                sirenSource.Play();
+            }
+        }
+    }
+
+    // Swaps the flee sound back to this ghost's normal color siren once power mode ends (whether it
+    // timed out or every ghost was eaten) — mirrors the siren setup in Activate().
+    void HandlePowerModeEnd()
+    {
+        UpdateVisual();
+
+        if (!fromCeiling && sirenSource != null && sirenClipsByColor != null
+            && modelIndex >= 0 && modelIndex < sirenClipsByColor.Length && sirenClipsByColor[modelIndex] != null)
+        {
+            sirenSource.clip = sirenClipsByColor[modelIndex];
+            sirenSource.loop = true;
+            sirenSource.Play();
+        }
     }
 
     // Defensive: if the player reference is ever missing or was pointing at a destroyed object
@@ -212,9 +267,23 @@ void Update()
         AcquirePlayerIfNeeded();
 
         if (player != null && HorizontalDistance(transform.position, player.position) <= visionRange)
+        {
             lastSeenPlayerTime = Time.time;
+            GameManager.Instance.ReportPlayerSeen();
+        }
 
         bool vulnerable = GameManager.Instance.PowerModeActive;
+
+        // The short cowardRunClip started in HandlePowerModeStart has finished playing - hand off to
+        // the looping cowardRunLoopClip for the remainder of power mode.
+        if (!fromCeiling && vulnerable && sirenSource != null && cowardRunLoopClip != null
+            && sirenSource.clip == cowardRunClip && !sirenSource.isPlaying)
+        {
+            sirenSource.clip = cowardRunLoopClip;
+            sirenSource.loop = true;
+            sirenSource.Play();
+        }
+
         float berserk = GameManager.Instance.stage >= berserkStartStage
             ? 1f + GameManager.Instance.PelletProgress * maxBerserkSpeedBoost
             : 1f;
@@ -513,12 +582,14 @@ void Update()
         fromCeilingModelRenderer = null;
         cg.color = normalColor;
         if (cg.animator != null) cg.animator.enabled = true; // re-enable so Crawl (set below) actually plays
+        cg.StopSiren(); // stop the ground-chase hurricane loop
         cg.enabled = true;
-        cg.InitRising(ceilingHeight); // also resets the Animator back to Crawl
+        cg.InitRising(ceilingHeight); // also resets the Animator back to Crawl, and resumes the creep loop
     }
 
     void TeleportToRandomSpawn()
     {
+        if (cowardEatClip != null) AudioSource.PlayClipAtPoint(cowardEatClip, transform.position);
         if (MazeGrid.openCells == null || MazeGrid.openCells.Count == 0) return;
         Vector3 pos = MazeGrid.openCells[Random.Range(0, MazeGrid.openCells.Count)];
         transform.position = new Vector3(pos.x, restY, pos.z);

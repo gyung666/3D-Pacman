@@ -4,6 +4,7 @@ public class StaminaPellet : MonoBehaviour
 {
     public float rotateSpeed = 80f;
     public float pulseSpeed = 5f;
+    public AudioClip eatClip;
 
     Vector3 baseScale;
 
@@ -24,6 +25,7 @@ public class StaminaPellet : MonoBehaviour
         if (!other.CompareTag("Player")) return;
         FirstPersonController fpc = other.GetComponent<FirstPersonController>();
         if (fpc != null) fpc.RefillStamina();
+        if (eatClip != null) AudioSource.PlayClipAtPoint(eatClip, transform.position);
         Destroy(gameObject);
     }
 }

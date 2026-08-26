@@ -40,10 +40,21 @@ public class PhantomGhost : MonoBehaviour
     public Vector2 minBounds;
     public Vector2 maxBounds;
 
+    [Header("Audio")]
+    public AudioSource sirenSource;
+    public AudioClip hoverClip; // looping, plays continuously while active (wander and chase alike)
+    // Power-mode flee sound, played on sirenSource in place of hoverClip: cowardRunClip plays once,
+    // then Update() below hands off to the looping cowardRunLoopClip for the rest of power mode.
+    // Falls back to looping cowardRunLoopClip directly if cowardRunClip is unset.
+    public AudioClip cowardRunClip;
+    public AudioClip cowardRunLoopClip;
+    public AudioClip cowardEatClip; // one-shot, played at this ghost's position when it's eaten
+
     Vector3 moveDir;
     float restY;
     Transform player;
     bool justTeleported;
+    bool wasVulnerable;
     float lastSeenPlayerTime = -999f;
 
     bool HasRecentlySeenPlayer => Time.time - lastSeenPlayerTime <= chaseMemoryDuration;
@@ -59,6 +70,13 @@ public class PhantomGhost : MonoBehaviour
         restY = transform.position.y;
         AcquirePlayerIfNeeded();
         PickRandomDirection();
+
+        if (sirenSource != null && hoverClip != null)
+        {
+            sirenSource.clip = hoverClip;
+            sirenSource.loop = true;
+            sirenSource.Play();
+        }
     }
 
     // Defensive, mirrors Ghost.cs: repairs a missing/destroyed player reference instead of leaving
@@ -80,9 +98,14 @@ public class PhantomGhost : MonoBehaviour
         AcquirePlayerIfNeeded();
 
         if (player != null && HorizontalDistance(transform.position, player.position) <= visionRange)
+        {
             lastSeenPlayerTime = Time.time;
+            GameManager.Instance.ReportPlayerSeen();
+        }
 
         bool vulnerable = GameManager.Instance.PowerModeActive;
+        UpdateFleeAudio(vulnerable);
+
         float berserk = GameManager.Instance.stage >= berserkStartStage
             ? 1f + GameManager.Instance.PelletProgress * maxBerserkSpeedBoost
             : 1f;
@@ -122,6 +145,45 @@ public class PhantomGhost : MonoBehaviour
         }
 
         CheckPlayerContact();
+    }
+
+    // PhantomGhost doesn't subscribe to GameManager's OnPowerModeStart/End events (Ghost.cs does),
+    // so the vulnerable-state transition is edge-detected here each frame instead.
+    void UpdateFleeAudio(bool vulnerable)
+    {
+        if (sirenSource == null) return;
+
+        if (vulnerable && !wasVulnerable)
+        {
+            if (cowardRunClip != null)
+            {
+                sirenSource.clip = cowardRunClip;
+                sirenSource.loop = false;
+                sirenSource.Play();
+            }
+            else if (cowardRunLoopClip != null)
+            {
+                sirenSource.clip = cowardRunLoopClip;
+                sirenSource.loop = true;
+                sirenSource.Play();
+            }
+        }
+        else if (!vulnerable && wasVulnerable && hoverClip != null)
+        {
+            sirenSource.clip = hoverClip;
+            sirenSource.loop = true;
+            sirenSource.Play();
+        }
+        else if (vulnerable && cowardRunLoopClip != null
+            && sirenSource.clip == cowardRunClip && !sirenSource.isPlaying)
+        {
+            // The short cowardRunClip finished - hand off to the looping cowardRunLoopClip.
+            sirenSource.clip = cowardRunLoopClip;
+            sirenSource.loop = true;
+            sirenSource.Play();
+        }
+
+        wasVulnerable = vulnerable;
     }
 
     void PickRandomDirection()
@@ -175,6 +237,7 @@ public class PhantomGhost : MonoBehaviour
 
     void TeleportToRandomSpawn()
     {
+        if (cowardEatClip != null) AudioSource.PlayClipAtPoint(cowardEatClip, transform.position);
         if (MazeGrid.openCells == null || MazeGrid.openCells.Count == 0) return;
         Vector3 pos = MazeGrid.openCells[Random.Range(0, MazeGrid.openCells.Count)];
         transform.position = new Vector3(pos.x, restY, pos.z);

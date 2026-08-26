@@ -23,6 +23,11 @@ public class FirstPersonController : MonoBehaviour
     public Camera playerCamera;
     public Renderer bodyRenderer;
 
+    [Header("Audio")]
+    public AudioSource staminaAudioSource;
+    public AudioClip staminaUseClip;
+    bool wasSprinting;
+
     public float eyeHeight = 1.4f;
     public float thirdPersonDistance = 3.6f;
     public float thirdPersonHeight = 0.5f;
@@ -39,8 +44,30 @@ public class FirstPersonController : MonoBehaviour
     public float thirdPersonTurnSpeed = 540f;
     public ViewMode viewMode = ViewMode.FirstPerson;
 
+    // HeadLamp's range now sits at the same physical spot (playerViewAnchor) in both view modes, so
+    // the lit radius in the world is genuinely identical - but first person's camera sits right at
+    // that point while third person's sits thirdPersonDistance behind it, so the SAME lit radius
+    // fills a much bigger share of the screen in first person (nearby surfaces are all still "close"
+    // to camera) than in third person (the same nearby surfaces are farther from camera, and more
+    // distant/unlit background enters frame around them) - reads as first person "seeing farther"
+    // even though the light's actual reach never changed. Giving first person a shorter range closes
+    // that perceived gap instead of trying to chase it by boosting third person's (which is already
+    // using the light's full authored reach).
+    public float firstPersonHeadLampRange = 4.5f;
+    public float thirdPersonHeadLampRange = 8f;
+    Light headLamp;
+
     CharacterController controller;
     Transform cameraPivot;
+    // Holds the AudioListener and the HeadLamp light instead of playerCamera itself. In third person
+    // the camera physically orbits thirdPersonDistance behind the player to render the view, but that
+    // same distance was making positional sound (sirens etc.) quieter AND the headlamp's cone land
+    // somewhere other than what's on screen, since both used to just be children of the camera. This
+    // anchor keeps their POSITION pinned to the player's head (cameraPivot, unaffected by the
+    // third-person orbit) while still taking its ROTATION from the actual rendering camera each
+    // frame, so panning/lighting still match what's on screen even though neither depends on view
+    // mode-driven camera distance anymore.
+    Transform playerViewAnchor;
     float verticalVelocity;
     float cameraPitch;
     float stamina;
@@ -53,6 +80,12 @@ public class FirstPersonController : MonoBehaviour
 
     public bool IsSprinting { get; private set; }
     public float StaminaFraction => staminaMax > 0f ? stamina / staminaMax : 0f;
+    // What the minimap (GameManager.DrawMinimap) treats as "forward" for its egocentric rotation.
+    // In first person this is always identical to transform.eulerAngles.y anyway (mouse X rotates
+    // the body directly there), but in third person the body only turns to face movement while the
+    // camera free-orbits on cameraYaw - using the body's yaw there would rotate the map to match
+    // where you're walking, not where you're actually looking.
+    public float LookYaw => viewMode == ViewMode.ThirdPerson ? cameraYaw : transform.eulerAngles.y;
 
     public void RefillStamina()
     {
@@ -71,6 +104,11 @@ public class FirstPersonController : MonoBehaviour
         cameraPivot = pivotObj.transform;
         cameraPivot.SetParent(transform, false);
         cameraPivot.localPosition = new Vector3(0f, eyeHeight, 0f);
+
+        GameObject anchorObj = new GameObject("PlayerViewAnchor");
+        playerViewAnchor = anchorObj.transform;
+        playerViewAnchor.SetParent(transform, false);
+        playerViewAnchor.gameObject.AddComponent<AudioListener>();
     }
 
     void Start()
@@ -86,6 +124,26 @@ public class FirstPersonController : MonoBehaviour
             // standing right against a wall pushed the wall behind the clip plane and made it
             // disappear, revealing whatever was on the other side.
             playerCamera.nearClipPlane = 0.03f;
+
+            // The scene's Main Camera comes with its own AudioListener already on it (Unity's
+            // default) - only one listener may be active at a time, and it needs to be
+            // playerViewAnchor's, not this one, or third person is back to sounding quieter.
+            AudioListener camListener = playerCamera.GetComponent<AudioListener>();
+            if (camListener != null) camListener.enabled = false;
+
+            // HeadLamp is a child of Main Camera in the scene, at local identity - i.e. it used to
+            // ride along with wherever the camera physically sat, which in third person is
+            // thirdPersonDistance behind the player. That put the lit cone somewhere other than what
+            // the player was actually looking at (and its 8-unit range fell off sooner from that far
+            // back). Moving it onto playerViewAnchor gives it the same player-head-pinned position /
+            // camera-matched rotation the AudioListener gets above.
+            headLamp = playerCamera.GetComponentInChildren<Light>();
+            if (headLamp != null)
+            {
+                headLamp.transform.SetParent(playerViewAnchor, false);
+                headLamp.transform.localPosition = Vector3.zero;
+                headLamp.transform.localRotation = Quaternion.identity;
+            }
         }
         ApplyViewMode();
 
@@ -97,6 +155,9 @@ void ApplyViewMode()
     {
         if (bodyRenderer != null) bodyRenderer.enabled = viewMode == ViewMode.ThirdPerson;
         currentCamDist = -1f; // force a fresh snap next LateUpdate instead of easing from a stale distance
+
+        if (headLamp != null)
+            headLamp.range = viewMode == ViewMode.FirstPerson ? firstPersonHeadLampRange : thirdPersonHeadLampRange;
 
         // Third person tracks its own free-orbit yaw separately from the player's facing; keep the
         // two in sync at the moment of switching so the view doesn't jump either direction.
@@ -161,6 +222,21 @@ void Update()
 
         IsSprinting = wantsSprint && !staminaLocked && stamina > 0f;
 
+        if (IsSprinting != wasSprinting && staminaAudioSource != null && staminaUseClip != null)
+        {
+            if (IsSprinting)
+            {
+                staminaAudioSource.clip = staminaUseClip;
+                staminaAudioSource.loop = true;
+                staminaAudioSource.Play();
+            }
+            else
+            {
+                staminaAudioSource.Stop();
+            }
+        }
+        wasSprinting = IsSprinting;
+
         if (IsSprinting)
             stamina = Mathf.Max(0f, stamina - staminaDrainPerSec * Time.deltaTime);
         else
@@ -200,6 +276,15 @@ void Update()
 
 void LateUpdate()
     {
+        // Runs every frame in both view modes: in first person camera and cameraPivot already
+        // coincide so this is a no-op in practice, but in third person it's what keeps the listener
+        // and headlamp pinned to the player's head instead of drifting back with the orbiting camera.
+        if (playerCamera != null && playerViewAnchor != null)
+        {
+            playerViewAnchor.position = cameraPivot.position;
+            playerViewAnchor.rotation = playerCamera.transform.rotation;
+        }
+
         if (viewMode != ViewMode.ThirdPerson || playerCamera == null) return;
 
         // Built from the free-orbit yaw/pitch rather than the player's transform, so the camera can

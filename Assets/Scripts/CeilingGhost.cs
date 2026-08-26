@@ -32,6 +32,14 @@ public class CeilingGhost : MonoBehaviour
     // Assigned by LevelBuilder.AttachVisualModel when a real ceiling-ghost model is configured.
     public GameObject visualModelInstance;
 
+    // Shared with the composite Ghost component on this same object (same AudioSource, assigned to
+    // both fields in the prefab) - only one of {creep, hurricane} ever plays at a time, so there's
+    // no need for two separate sources. Creep = default ceiling patrol; Ghost.cs switches this same
+    // source to the hurricane-kick clip once it lands and takes over (see LandAndBecomeGhost below).
+    public AudioSource sirenSource;
+    public AudioClip creepClip;
+    public AudioClip hurricaneClip;
+
     // Drives the Crawl/Kick blend on visualModelInstance's Animator (RivetedMetalMonster controller,
     // "Attacking" bool). Shared with the Ghost component on this same object, which keeps it true
     // for the whole ground chase and flips it back off in Ghost.ReturnToCeiling().
@@ -69,6 +77,20 @@ public class CeilingGhost : MonoBehaviour
         if (animator != null) animator.SetBool("Attacking", false); // back to crawling once it's climbing back up
         // Undo the ground-chase drop/freeze so it hangs correctly calibrated again once patrolling.
         if (visualModelInstance != null) visualModelInstance.transform.localPosition = patrolModelLocalPosition;
+        PlayCreep();
+    }
+
+    void PlayCreep()
+    {
+        if (sirenSource == null || creepClip == null) return;
+        sirenSource.clip = creepClip;
+        sirenSource.loop = true;
+        sirenSource.Play();
+    }
+
+    public void StopSiren()
+    {
+        if (sirenSource != null) sirenSource.Stop();
     }
 
     void Start()
@@ -76,6 +98,7 @@ public class CeilingGhost : MonoBehaviour
         if (visualModelInstance != null) patrolModelLocalPosition = visualModelInstance.transform.localPosition;
         AcquirePlayerIfNeeded();
         if (animator != null) animator.SetBool("Attacking", false); // spawns patrolling, not attacking
+        PlayCreep();
         if (phase == Phase.Rising) return; // InitRising() already set up currentCell/targetWorldPos
 
         currentCell = MazeGrid.WorldToCell(transform.position);
@@ -171,6 +194,7 @@ public class CeilingGhost : MonoBehaviour
         // rather than a clean spinning kick.
         transform.rotation = Quaternion.identity;
         if (animator != null) animator.SetBool("Attacking", true); // hurricane-kick down onto the player
+        StopSiren();
     }
 
 // The composite prefab carries both this script and a (normally disabled) Ghost script sharing
@@ -195,6 +219,13 @@ public class CeilingGhost : MonoBehaviour
         ghost.normalColor = color;
         if (lb != null) ghost.scatterCell = lb.PlayerSpawnCell;
         ghost.fromCeiling = true; // if it loses the player, it climbs back up instead of wandering
+
+        if (sirenSource != null && hurricaneClip != null)
+        {
+            sirenSource.clip = hurricaneClip;
+            sirenSource.loop = true;
+            sirenSource.Play();
+        }
 
         enabled = false; // stop ceiling-patrol logic; Ghost takes over from here
         ghost.enabled = true;

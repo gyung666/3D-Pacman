@@ -116,7 +116,15 @@ public class MainMenuBackground : MonoBehaviour
     void ReacquireExisting()
     {
         Transform p = transform.Find("MenuPlayer");
-        if (p != null) playerInstance = p.gameObject;
+        if (p != null)
+        {
+            playerInstance = p.gameObject;
+            // fpc.enabled/cc.enabled were already saved disabled the last time SpawnActors() ran
+            // with autoGenerate on, but FirstPersonController.Awake() creates a fresh (enabled)
+            // AudioListener from scratch every single Play regardless of that saved state - so this
+            // needs re-stripping every time too, not just right after a fresh Instantiate.
+            StripDecorativePlayerComponents(playerInstance);
+        }
 
         Transform g = transform.Find("MenuGhost");
         if (g != null)
@@ -369,19 +377,32 @@ public class MainMenuBackground : MonoBehaviour
         pathMax = (depthCells - 1) * cellSize - 1.5f * cellSize;
     }
 
+    // This instance is decoration, not the real controllable player - strip the components that
+    // would otherwise read live keyboard/mouse input and CharacterController.Move it around while
+    // the menu is up, plus the AudioListener FirstPersonController.Awake() creates on a
+    // PlayerViewAnchor child for the real gameplay player's 3rd-person audio fix (which would
+    // otherwise fight with the menu's own camera listener). Called both right after a fresh
+    // Instantiate (SpawnActors) and every Play when reacquiring one already sitting in the scene
+    // (ReacquireExisting) - fpc/cc's disabled state survives being saved into the scene once, but the
+    // listener is recreated fresh by Awake() every single Play regardless, so it needs restripping
+    // every time too.
+    void StripDecorativePlayerComponents(GameObject player)
+    {
+        var fpc = player.GetComponent<FirstPersonController>();
+        if (fpc != null) fpc.enabled = false;
+        var cc = player.GetComponent<CharacterController>();
+        if (cc != null) cc.enabled = false;
+        var listener = player.GetComponentInChildren<AudioListener>();
+        if (listener != null) listener.enabled = false;
+    }
+
     void SpawnActors()
     {
         if (playerPrefab != null)
         {
             playerInstance = Instantiate(playerPrefab, transform);
             playerInstance.name = "MenuPlayer";
-            // This instance is decoration, not the real controllable player - strip the components
-            // that would otherwise read live keyboard/mouse input and CharacterController.Move it
-            // around while the menu is up.
-            var fpc = playerInstance.GetComponent<FirstPersonController>();
-            if (fpc != null) fpc.enabled = false;
-            var cc = playerInstance.GetComponent<CharacterController>();
-            if (cc != null) cc.enabled = false;
+            StripDecorativePlayerComponents(playerInstance);
         }
 
         if (ghostPrefab != null)

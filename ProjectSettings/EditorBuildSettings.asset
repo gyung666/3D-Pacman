@@ -12,6 +12,18 @@ EditorBuildSettings:
     path: Assets/Scenes/Stage.unity
     guid: 99c9720ab356a0642a771bea13969a05
   - enabled: 1
+    path: Assets/Scenes/Stage2.unity
+    guid: 845c2f4e9856f604cb00b360f647a88f
+  - enabled: 1
+    path: Assets/Scenes/Stage3.unity
+    guid: 3f0f91b14ed488f4aa4cb7da45504655
+  - enabled: 1
+    path: Assets/Scenes/Stage4.unity
+    guid: c2d38d1afe3a1fe4a87d8af99d7b5117
+  - enabled: 1
+    path: Assets/Scenes/Stage5.unity
+    guid: 4714d8b73e20f9049ab221f0a77d54ea
+  - enabled: 1
     path: Assets/Scenes/Ending.unity
     guid: bae660c01b855964b88cf48b6cf5bd6d
   m_configObjects:
