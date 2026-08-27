@@ -18,10 +18,18 @@ public class FirstPersonController : MonoBehaviour
     // reads as "the key stopped working."
     public float staminaSprintReadyFraction = 0.15f;
 
-    public float mouseSensitivity = 0.15f;
+    public float mouseSensitivity = 0.075f;
     public float gravity = -20f;
     public Camera playerCamera;
     public Renderer bodyRenderer;
+
+    // Browsers can report one huge, spurious mouse.delta the instant pointer lock actually engages
+    // (the movementX/Y baseline jumping from wherever the OS cursor physically was to the lock
+    // origin) - without this, that one frame snaps the view sideways/around before the player has
+    // even moved the mouse. maxMouseDeltaPerAxis is a second safety net for the same class of
+    // glitch on any other frame (e.g. regaining window/tab focus), not just the first.
+    bool wasCursorLockedLastFrame;
+    public float maxMouseDeltaPerAxis = 100f;
 
     [Header("Audio")]
     public AudioSource staminaAudioSource;
@@ -191,9 +199,16 @@ void Update()
             ApplyViewMode();
         }
 
-        if (Cursor.lockState == CursorLockMode.Locked)
+        bool isLocked = Cursor.lockState == CursorLockMode.Locked;
+        if (isLocked)
         {
-            Vector2 delta = mouse.delta.ReadValue() * mouseSensitivity;
+            // Skip the very first frame lock is (re)acquired - see maxMouseDeltaPerAxis's comment -
+            // and clamp every other frame's delta as a general backstop against the same glitch.
+            bool justLocked = isLocked && !wasCursorLockedLastFrame;
+            Vector2 rawDelta = mouse.delta.ReadValue();
+            rawDelta.x = Mathf.Clamp(rawDelta.x, -maxMouseDeltaPerAxis, maxMouseDeltaPerAxis);
+            rawDelta.y = Mathf.Clamp(rawDelta.y, -maxMouseDeltaPerAxis, maxMouseDeltaPerAxis);
+            Vector2 delta = justLocked ? Vector2.zero : rawDelta * mouseSensitivity;
 
             // First person: mouse X turns the character itself, since the model IS the look
             // direction there. Third person: mouse X orbits the camera around the player instead —
@@ -207,6 +222,7 @@ void Update()
             cameraPitch = Mathf.Clamp(cameraPitch, -60f, 75f);
             cameraPivot.localEulerAngles = new Vector3(cameraPitch, 0f, 0f);
         }
+        wasCursorLockedLastFrame = isLocked;
 
         float h = 0f, v = 0f;
         if (kb.aKey.isPressed) h -= 1f;
@@ -322,20 +338,23 @@ void LateUpdate()
     {
         if (GameManager.Instance != null && GameManager.Instance.State == GameManager.GameState.Lost) return;
 
-        float barWidth = 220f;
-        float barHeight = 18f;
-        float x = 20f;
-        float y = Screen.height - barHeight - 20f;
+        // Same 960px-reference scaling as GameManager.OnGUI (see its UiScale comment) - this is a
+        // separate OnGUI on a separate component, so it needs its own copy of the scale factor.
+        float s = Mathf.Max(1f, Screen.width / 960f);
+        float barWidth = 220f * s;
+        float barHeight = 18f * s;
+        float x = 20f * s;
+        float y = Screen.height - barHeight - 20f * s;
 
         GUIStyle labelStyle = new GUIStyle(GUI.skin.label);
-        labelStyle.fontSize = 14;
+        labelStyle.fontSize = Mathf.RoundToInt(14 * s);
         labelStyle.normal.textColor = Color.white;
-        GUI.Label(new Rect(x, y - 20f, barWidth, 20f), "Stamina (Shift to run)", labelStyle);
+        GUI.Label(new Rect(x, y - 20f * s, barWidth, 20f * s), "Stamina (Shift to run)", labelStyle);
 
         GUI.Box(new Rect(x, y, barWidth, barHeight), GUIContent.none);
         Color prevColor = GUI.color;
         GUI.color = IsSprinting ? new Color(1f, 0.6f, 0.1f) : new Color(0.3f, 0.9f, 0.4f);
-        GUI.DrawTexture(new Rect(x + 2f, y + 2f, (barWidth - 4f) * StaminaFraction, barHeight - 4f), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(x + 2f * s, y + 2f * s, (barWidth - 4f * s) * StaminaFraction, barHeight - 4f * s), Texture2D.whiteTexture);
         GUI.color = prevColor;
     }
 }

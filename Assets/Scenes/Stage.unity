@@ -151,7 +151,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f9838882e25135d4db745ce6a39f8b72, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::LevelBuilder
-  pelletCountByStage: 1e0000003c0000005a0000007800000096000000
+  pelletCountByStage: 1e00000032000000460000005a0000006e000000
   powerPelletRatio: 0.1
   staminaPelletRatio: 0.3
   cellSize: 4

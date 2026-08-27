@@ -7,7 +7,7 @@ public class LevelBuilder : MonoBehaviour
     // Score-pellet target per stage. Map size is derived FROM this (see RoomsForOpenCellTarget) so
     // the maze is always roughly "full" of this many score pellets rather than the pellet count
     // being a leftover byproduct of a separately-tuned maze size.
-    public int[] pelletCountByStage = { 30, 60, 90, 120, 150 };
+    public int[] pelletCountByStage = { 30, 50, 70, 90, 110 };
     public float powerPelletRatio = 0.10f;
     public float staminaPelletRatio = 0.30f;
     public float cellSize = 4f;
@@ -276,9 +276,10 @@ public class LevelBuilder : MonoBehaviour
         // Reserve one cell for the player spawn plus one per ghost/power/stamina spawn, then size
         // the maze so roughly `pelletTarget` cells are left over for score pellets.
         int reserved = 1 + ghostCount + powerCount + staminaCount;
-        int rooms = RoomsForOpenCellTarget(pelletTarget + reserved);
+        int roomCols, roomRows;
+        RoomsForOpenCellTarget(pelletTarget + reserved, out roomCols, out roomRows);
 
-        BuildGrid(rooms);
+        BuildGrid(roomCols, roomRows);
         BuildFloorWallsCeiling();
         ghostSpawnCells = ChooseGhostSpawns(ghostCount);
         powerPelletCells = ChoosePowerPelletCells(powerCount);
@@ -289,15 +290,43 @@ public class LevelBuilder : MonoBehaviour
         SpawnPhantomGhosts(phantomCount);
     }
 
-    // The recursive-backtracker grid below produces roughly (rooms^2) room-center cells plus
-    // (rooms^2 - 1) spanning-tree connector cells between them, i.e. ~2*rooms^2 open cells total
-    // (the small number of extra loop-opening cells is ignored as noise). Solving that for rooms
-    // given a target open-cell count is an approximation on purpose — exact pellet counts aren't
-    // the goal, a maze that's "about full" of that many pellets is.
-    static int RoomsForOpenCellTarget(int openCellsNeeded)
+    // The recursive-backtracker grid below produces roughly (cols*rows) room-center cells plus
+    // (cols*rows - 1) spanning-tree connector cells between them, i.e. ~2*cols*rows open cells
+    // total (the small number of extra loop-opening cells is ignored as noise). A square room
+    // grid only lets that total grow in big jumps (e.g. 6x6 -> 7x7 adds 26 cells at once), which
+    // tends to overshoot the target by a lot. Allowing rows/cols to differ gives much finer
+    // control - stepping just one dimension at a time - so we can land on the smallest room grid
+    // whose ~2*cols*rows estimate still clears the target, i.e. score pellets end up a little
+    // OVER the per-stage target rather than under or wildly over. The row search is windowed to
+    // +/-2 around sqrt(targetRooms) rather than the full 4-20 range - without that, a target that
+    // happens to factor evenly (e.g. 68 = 4x17) would win on raw cell count alone and produce a
+    // corridor-shaped maze instead of a roughly square one. Ties (same total rooms) prefer the
+    // squarer shape.
+    static void RoomsForOpenCellTarget(int openCellsNeeded, out int cols, out int rows)
     {
-        int rooms = Mathf.CeilToInt(Mathf.Sqrt((openCellsNeeded + 1) / 2f));
-        return Mathf.Clamp(rooms, 4, 20);
+        int targetRooms = Mathf.CeilToInt((openCellsNeeded + 1) / 2f);
+        int side = Mathf.RoundToInt(Mathf.Sqrt(targetRooms));
+        int rMin = Mathf.Clamp(side - 2, 4, 20);
+        int rMax = Mathf.Clamp(side + 2, 4, 20);
+
+        cols = 4;
+        rows = 4;
+        int bestTotal = int.MaxValue;
+        for (int r = rMin; r <= rMax; r++)
+        {
+            int c = Mathf.Clamp(Mathf.CeilToInt((float)targetRooms / r), 4, 20);
+            int total = c * r;
+            if (total < targetRooms) continue; // c got clamped down and can't reach the target with this many rows
+
+            bool better = total < bestTotal ||
+                (total == bestTotal && Mathf.Abs(c - r) < Mathf.Abs(cols - rows));
+            if (better)
+            {
+                bestTotal = total;
+                cols = c;
+                rows = r;
+            }
+        }
     }
 
     void ClearStageObjects()
@@ -332,11 +361,8 @@ public class LevelBuilder : MonoBehaviour
     // Randomized recursive-backtracker maze: every room is a single walkable cell, connectors between
     // adjacent rooms are carved one at a time, producing 1-wide corridors with plenty of dead ends
     // (a spanning tree). A few extra connectors are then punched through to add some loop shortcuts.
-    void BuildGrid(int rooms)
+    void BuildGrid(int roomCols, int roomRows)
     {
-        int roomCols = rooms;
-        int roomRows = rooms;
-
         width = roomCols * 2 + 1;
         depth = roomRows * 2 + 1;
 

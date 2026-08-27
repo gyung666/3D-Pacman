@@ -232,6 +232,13 @@ public class CeilingGhost : MonoBehaviour
         ghost.Activate();
     }
 
+    // Directions that move closer to the player's current cell get this many extra tickets in the
+    // weighted pick below (see PickWanderDirection) - a pure coin-flip wander practically never
+    // crosses paths with the player on a maze this size, especially with only one of these per
+    // stage at low stage numbers. Weighted rather than deterministic so it still reads as
+    // "wandering", not "actively hunting" (that's what the drop-trigger distance check is for).
+    const int TowardPlayerWeight = 3;
+
     void PickWanderDirection()
     {
         List<Vector2Int> options = new List<Vector2Int>();
@@ -250,7 +257,19 @@ public class CeilingGhost : MonoBehaviour
         }
         if (options.Count == 0) return;
 
-        moveDir = options[Random.Range(0, options.Count)];
+        Vector2Int playerCell = player != null ? MazeGrid.WorldToCell(player.position) : currentCell;
+        int startDist = Mathf.Abs(currentCell.x - playerCell.x) + Mathf.Abs(currentCell.y - playerCell.y);
+
+        List<Vector2Int> weighted = new List<Vector2Int>();
+        foreach (Vector2Int d in options)
+        {
+            Vector2Int next = currentCell + d;
+            int nextDist = Mathf.Abs(next.x - playerCell.x) + Mathf.Abs(next.y - playerCell.y);
+            int weight = nextDist < startDist ? TowardPlayerWeight : 1;
+            for (int i = 0; i < weight; i++) weighted.Add(d);
+        }
+
+        moveDir = weighted[Random.Range(0, weighted.Count)];
         Vector2Int targetCell = currentCell + moveDir;
         Vector3 world = MazeGrid.CellToWorld(targetCell.x, targetCell.y);
         targetWorldPos = new Vector3(world.x, CeilingY, world.z);

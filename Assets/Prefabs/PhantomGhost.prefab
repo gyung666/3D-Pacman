@@ -47,7 +47,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1f85cfdea23df604780c9893ecd1378e, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PhantomGhost
-  moveSpeed: 2.2
+  moveSpeed: 2
   fleeSpeedMultiplier: 0.85
   berserkStartStage: 2
   maxBerserkSpeedBoost: 0.5
@@ -57,6 +57,7 @@ MonoBehaviour:
   visionRange: 14
   chaseMemoryDuration: 3
   wanderRedirectInterval: 2.5
+  wanderPlayerBias: 0.3
   minBounds: {x: 0, y: 0}
   maxBounds: {x: 0, y: 0}
   sirenSource: {fileID: 8605543521771052891}
@@ -64,6 +65,8 @@ MonoBehaviour:
   cowardRunClip: {fileID: 8300000, guid: e6e7e41b2b7298e4588ae60ad672654f, type: 3}
   cowardRunLoopClip: {fileID: 8300000, guid: fff45c26555ad714ea5ca63423dc8c9a, type: 3}
   cowardEatClip: {fileID: 8300000, guid: 708a288eb1d982f43942735cdc4b2c0d, type: 3}
+  stuckCheckInterval: 0.4
+  stuckDistanceThreshold: 0.3
 --- !u!136 &4444207674636670455
 CapsuleCollider:
   m_ObjectHideFlags: 0

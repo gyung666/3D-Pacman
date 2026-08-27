@@ -1,0 +1,19 @@
+<!--
+  Tells Unity's IL2CPP code stripper to always keep these types, even though
+  nothing in our own C# calls them directly by name. They're only reached via
+  reflection (e.g. AddComponent("SphereCollider") deep inside an imported
+  package's runtime code), so the stripper's static analysis can't see that
+  they're actually needed - and without this file it silently removes them,
+  which surfaced in the WebGL build as:
+    "Can't add component because class 'SphereCollider' doesn't exist!"
+  followed by a cascading NullReferenceException.
+-->
+<linker>
+  <assembly fullname="UnityEngine.PhysicsModule" preserve="all">
+    <type fullname="UnityEngine.SphereCollider" preserve="all" />
+    <type fullname="UnityEngine.BoxCollider" preserve="all" />
+    <type fullname="UnityEngine.CapsuleCollider" preserve="all" />
+    <type fullname="UnityEngine.MeshCollider" preserve="all" />
+    <type fullname="UnityEngine.Rigidbody" preserve="all" />
+  </assembly>
+</linker>

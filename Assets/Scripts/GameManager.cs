@@ -141,24 +141,46 @@ public class GameManager : MonoBehaviour
 
         if (State == GameState.Lost && kb.rKey.wasPressedThisFrame)
         {
-            // sfxSource.PlayOneShot() here used to be silent: SceneManager.LoadScene() right below
-            // is synchronous, so it unloads (and destroys) sfxSource's GameObject before the clip
-            // ever gets a chance to actually be heard. PlayClipAcrossSceneReload spawns a throwaway,
-            // DontDestroyOnLoad'd AudioSource instead, which survives the reload and self-destructs
-            // once the clip finishes.
-            if (restartClip != null) PlayClipAcrossSceneReload(restartClip);
-            // Restart the stage the player actually died on, not stage 1 - see pendingRestartStage.
-            pendingRestartStage = stage;
-            SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+            RestartCurrentStage();
             return;
         }
 
-        if (kb.escapeKey.wasPressedThisFrame)
+        // Settings only opens mid-run - the Lost screen already has its own Restart/Main Menu
+        // buttons, and StageClear is a brief non-interactive transition.
+        if (kb.escapeKey.wasPressedThisFrame && State == GameState.Playing)
         {
-            bool locked = Cursor.lockState == CursorLockMode.Locked;
-            Cursor.lockState = locked ? CursorLockMode.None : CursorLockMode.Locked;
-            Cursor.visible = locked;
+            SetSettingsOpen(!settingsOpen);
         }
+    }
+
+    // Shared by the R-key shortcut (Lost screen) and the Settings panel's "Restart Stage" button
+    // (mid-run) - both need to reload with pendingRestartStage set to the stage actually being
+    // played/died on, not LevelBuilder's default startingStage (see pendingRestartStage's comment).
+    void RestartCurrentStage()
+    {
+        // sfxSource.PlayOneShot() here would be silent: SceneManager.LoadScene() right below is
+        // synchronous, so it unloads (and destroys) sfxSource's GameObject before the clip ever
+        // gets a chance to actually be heard. PlayClipAcrossSceneReload spawns a throwaway,
+        // DontDestroyOnLoad'd AudioSource instead, which survives the reload and self-destructs
+        // once the clip finishes.
+        if (restartClip != null) PlayClipAcrossSceneReload(restartClip);
+        pendingRestartStage = stage;
+        Time.timeScale = 1f; // in case this fires from the paused Settings panel
+        SceneManager.LoadScene(SceneManager.GetActiveScene().name);
+    }
+
+    // Opening pauses the sim (Time.timeScale = 0, so ghosts/player/timers all freeze - Update()
+    // itself keeps running every rendered frame regardless, which is what lets this menu and its
+    // slider keep responding while paused) and frees the cursor so the panel is clickable; closing
+    // reverses both. Cursor.lockState is also exposed as its own button inside the panel (see
+    // DrawSettingsPanel) so sensitivity can be tuned while actually locked, without leaving the menu.
+    public bool settingsOpen;
+    void SetSettingsOpen(bool open)
+    {
+        settingsOpen = open;
+        Time.timeScale = open ? 0f : 1f;
+        Cursor.lockState = open ? CursorLockMode.None : CursorLockMode.Locked;
+        Cursor.visible = open;
     }
 
     // Re-collects every still-alive score pellet's world position for the minimap. Deliberately
@@ -215,7 +237,8 @@ public class GameManager : MonoBehaviour
         if (minimapPlayer == null) return;
         if (minimapCircleTexture == null) BuildMinimapCircleTexture();
 
-        Rect mapRect = new Rect(20, 20, minimapSize, minimapSize);
+        float s = UiScale;
+        Rect mapRect = new Rect(20f * s, 20f * s, minimapSize * s, minimapSize * s);
         Vector2 center = new Vector2(mapRect.x + mapRect.width * 0.5f, mapRect.y + mapRect.height * 0.5f);
         float pixelsPerUnit = (mapRect.width * 0.5f) / minimapRadius;
 
@@ -239,14 +262,14 @@ public class GameManager : MonoBehaviour
             float localX = dx * cos - dz * sin;
             float localZ = dx * sin + dz * cos;
             Vector2 p = center + new Vector2(localX, -localZ) * pixelsPerUnit;
-            GUI.DrawTexture(new Rect(p.x - 1.5f, p.y - 1.5f, 3f, 3f), Texture2D.whiteTexture);
+            GUI.DrawTexture(new Rect(p.x - 1.5f * s, p.y - 1.5f * s, 3f * s, 3f * s), Texture2D.whiteTexture);
         }
         GUI.color = Color.white;
 
         // Player marker: always exactly at center, never rotated - it's the one fixed point everything
         // else moves around.
         GUI.color = Color.red;
-        GUI.DrawTexture(new Rect(center.x - 4f, center.y - 4f, 8f, 8f), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(center.x - 4f * s, center.y - 4f * s, 8f * s, 8f * s), Texture2D.whiteTexture);
         GUI.color = Color.white;
     }
 
@@ -317,27 +340,38 @@ public class GameManager : MonoBehaviour
         if (sfxSource != null && playerDeathClip != null) sfxSource.PlayOneShot(playerDeathClip);
     }
 
+    // Every fixed pixel size in this class's OnGUI methods is authored against a 960px-wide
+    // reference (the fixed resolution this HUD was originally tuned at) and multiplied by this
+    // scale - without it, the HUD reads fine in a small itch.io embed but stays pinned at the same
+    // tiny pixel size once fullscreened on a much higher-resolution display. Only scales up, never
+    // down, since the reference size already looked right at 960px and smaller.
+    float UiScale => Mathf.Max(1f, Screen.width / 960f);
+
     void OnGUI()
     {
         DrawMinimap();
+        float s = UiScale;
 
         GUIStyle right = new GUIStyle(GUI.skin.label);
-        right.fontSize = 22;
+        right.fontSize = Mathf.RoundToInt(22 * s);
         right.alignment = TextAnchor.UpperRight;
         right.normal.textColor = Color.white;
 
         int remaining = Mathf.Max(0, totalPellets - collectedPellets);
-        GUI.Label(new Rect(Screen.width - 320, 20, 300, 30), "Remaining: " + remaining, right);
+        GUI.Label(new Rect(Screen.width - 320 * s, 20 * s, 300 * s, 30 * s), "Remaining: " + remaining, right);
 
         GUIStyle stageStyle = new GUIStyle(right);
-        stageStyle.fontSize = 16;
-        GUI.Label(new Rect(Screen.width - 320, 50, 300, 24), "Stage " + stage, stageStyle);
+        stageStyle.fontSize = Mathf.RoundToInt(16 * s);
+        GUI.Label(new Rect(Screen.width - 320 * s, 50 * s, 300 * s, 24 * s), "Stage " + stage, stageStyle);
 
         if (PowerModeActive)
         {
             GUIStyle pStyle = new GUIStyle(right);
             pStyle.normal.textColor = Color.cyan;
-            GUI.Label(new Rect(Screen.width - 320, 74, 300, 24), "POWER MODE " + powerModeTimer.ToString("F1") + "s", pStyle);
+            // Wider box than the Remaining/Stage labels above (same right edge, extends further
+            // left) - "POWER MODE 12.3s" is long enough at this font size to clip past the screen
+            // edge in the narrower 300px box those use.
+            GUI.Label(new Rect(Screen.width - 440 * s, 74 * s, 420 * s, 24 * s), "POWER MODE " + powerModeTimer.ToString("F1") + "s", pStyle);
         }
 
         if (State == GameState.StageClear)
@@ -350,6 +384,8 @@ public class GameManager : MonoBehaviour
             DrawCenterMessage("YOU DIED", Color.red, "Press R to Restart");
             DrawBackToMainMenuButton();
         }
+
+        if (settingsOpen) DrawSettingsPanel();
     }
 
     // Matches MainMenu.unity's HowToPlayButton look (dark navy panel + thin cyan glow border + bold
@@ -359,56 +395,157 @@ public class GameManager : MonoBehaviour
     static readonly Color MainMenuButtonBg = new Color(0.08f, 0.10f, 0.16f, 0.85f);
     static readonly Color MainMenuButtonBorder = new Color(0.4f, 0.9f, 1f, 0.9f);
     static readonly Color MainMenuButtonText = new Color(0.75f, 0.9f, 0.97f);
+    // Blended toward the cyan border so a press reads as "lighting up" rather than just darkening.
+    static readonly Color MainMenuButtonBgPressed = Color.Lerp(MainMenuButtonBg, MainMenuButtonBorder, 0.35f);
     Texture2D mainMenuButtonBgTexture;
+    Texture2D mainMenuButtonBgPressedTexture;
 
     void DrawBackToMainMenuButton()
     {
-        const float w = 320f, h = 62f;
-        Rect r = new Rect(Screen.width / 2f - w * 0.5f, Screen.height / 2f + 70f, w, h);
+        float s = UiScale;
+        float w = 320f * s, h = 62f * s;
+        Rect r = new Rect(Screen.width / 2f - w * 0.5f, Screen.height / 2f + 70f * s, w, h);
+        if (DrawMenuButton(r, "Return To MainMenu")) ReturnToMainMenu();
+    }
 
+    // mainMenuButtonClip (same asset as MainMenuUI's Play button), not restartClip - and the same
+    // reload-survives-the-clip trick as R-restart, since this button triggers the exact same
+    // synchronous-LoadScene-cuts-audio situation. Shared by the Lost screen's button and the
+    // Settings panel's (see DrawSettingsPanel) - both send the player to the main menu the same way.
+    void ReturnToMainMenu()
+    {
+        if (mainMenuButtonClip != null) PlayClipAcrossSceneReload(mainMenuButtonClip);
+        Time.timeScale = 1f; // in case this fires from the paused Settings panel
+        SceneManager.LoadScene(mainMenuSceneName);
+    }
+
+    // Draws one MainMenu-styled button (see the class comment above MainMenuButtonBg) at the given
+    // Rect and returns whether it was clicked this frame - shared by every button in this class so
+    // they all look identical regardless of which screen (Lost, Settings) they're drawn from.
+    bool DrawMenuButton(Rect r, string label)
+    {
+        float s = UiScale;
         if (mainMenuButtonBgTexture == null)
         {
             mainMenuButtonBgTexture = new Texture2D(1, 1);
             mainMenuButtonBgTexture.SetPixel(0, 0, MainMenuButtonBg);
             mainMenuButtonBgTexture.Apply();
         }
+        if (mainMenuButtonBgPressedTexture == null)
+        {
+            mainMenuButtonBgPressedTexture = new Texture2D(1, 1);
+            mainMenuButtonBgPressedTexture.SetPixel(0, 0, MainMenuButtonBgPressed);
+            mainMenuButtonBgPressedTexture.Apply();
+        }
 
         GUI.color = MainMenuButtonBorder;
-        GUI.DrawTexture(new Rect(r.x - 1f, r.y - 1f, r.width + 2f, r.height + 2f), Texture2D.whiteTexture);
+        GUI.DrawTexture(new Rect(r.x - s, r.y - s, r.width + 2f * s, r.height + 2f * s), Texture2D.whiteTexture);
         GUI.color = Color.white;
 
         GUIStyle style = new GUIStyle(GUI.skin.button);
-        style.fontSize = 24;
+        style.fontSize = Mathf.RoundToInt(24 * s);
         style.fontStyle = FontStyle.Bold;
         style.alignment = TextAnchor.MiddleCenter;
         style.normal.background = mainMenuButtonBgTexture;
         style.hover.background = mainMenuButtonBgTexture;
-        style.active.background = mainMenuButtonBgTexture;
+        style.active.background = mainMenuButtonBgPressedTexture;
         style.normal.textColor = MainMenuButtonText;
         style.hover.textColor = MainMenuButtonText;
         style.active.textColor = MainMenuButtonText;
 
-        if (GUI.Button(r, "Return To MainMenu", style))
+        return GUI.Button(r, label, style);
+    }
+
+    // Mid-run pause/options screen - opened and closed via Esc (see SetSettingsOpen). All text is
+    // in English on purpose (matches the rest of the game's UI/HowToPlay screen).
+    void DrawSettingsPanel()
+    {
+        float s = UiScale;
+
+        // Dims the frozen game behind the panel so it reads as a paused overlay rather than text
+        // floating over a screenshot of whatever was on screen when Esc was pressed.
+        GUI.color = new Color(0f, 0f, 0f, 0.6f);
+        GUI.DrawTexture(new Rect(0, 0, Screen.width, Screen.height), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        float panelW = 440f * s;
+        float panelH = 420f * s;
+        float px = Screen.width / 2f - panelW * 0.5f;
+        float py = Screen.height / 2f - panelH * 0.5f;
+
+        GUI.color = MainMenuButtonBorder;
+        GUI.DrawTexture(new Rect(px - s, py - s, panelW + 2f * s, panelH + 2f * s), Texture2D.whiteTexture);
+        GUI.color = MainMenuButtonBg;
+        GUI.DrawTexture(new Rect(px, py, panelW, panelH), Texture2D.whiteTexture);
+        GUI.color = Color.white;
+
+        GUIStyle titleStyle = new GUIStyle(GUI.skin.label);
+        titleStyle.fontSize = Mathf.RoundToInt(30 * s);
+        titleStyle.fontStyle = FontStyle.Bold;
+        titleStyle.alignment = TextAnchor.MiddleCenter;
+        titleStyle.normal.textColor = MainMenuButtonText;
+        GUI.Label(new Rect(px, py + 18f * s, panelW, 40f * s), "SETTINGS", titleStyle);
+
+        float contentX = px + 30f * s;
+        float contentW = panelW - 60f * s;
+
+        GUIStyle labelStyle = new GUIStyle(GUI.skin.label);
+        labelStyle.fontSize = Mathf.RoundToInt(18 * s);
+        labelStyle.normal.textColor = MainMenuButtonText;
+
+        FirstPersonController fpc = minimapPlayerController;
+        if (fpc != null)
         {
-            // mainMenuButtonClip (same asset as MainMenuUI's Play button), not restartClip - and the
-            // same reload-survives-the-clip trick as R-restart, since this button triggers the exact
-            // same synchronous-LoadScene-cuts-audio situation.
-            if (mainMenuButtonClip != null) PlayClipAcrossSceneReload(mainMenuButtonClip);
-            SceneManager.LoadScene(mainMenuSceneName);
+            float sliderY = py + 90f * s;
+            GUI.Label(new Rect(contentX, sliderY, contentW, 26f * s),
+                "Mouse Sensitivity: " + fpc.mouseSensitivity.ToString("F3"), labelStyle);
+            fpc.mouseSensitivity = GUI.HorizontalSlider(
+                new Rect(contentX, sliderY + 32f * s, contentW, 20f * s),
+                fpc.mouseSensitivity, 0.02f, 0.3f);
         }
+
+        float buttonW = contentW;
+        float buttonH = 46f * s;
+        float buttonGap = 14f * s;
+        float buttonY = py + 190f * s;
+
+        // Exposed as its own button (not just implied by opening/closing this panel) so sensitivity
+        // can be felt out while actually locked - lock here, drag to test, unlock to touch the
+        // slider again, all without leaving the panel.
+        bool locked = Cursor.lockState == CursorLockMode.Locked;
+        if (DrawMenuButton(new Rect(contentX, buttonY, buttonW, buttonH), locked ? "Unlock Cursor" : "Lock Cursor"))
+        {
+            Cursor.lockState = locked ? CursorLockMode.None : CursorLockMode.Locked;
+            Cursor.visible = locked;
+        }
+        buttonY += buttonH + buttonGap;
+
+        if (DrawMenuButton(new Rect(contentX, buttonY, buttonW, buttonH), "Restart Stage"))
+            RestartCurrentStage();
+        buttonY += buttonH + buttonGap;
+
+        if (DrawMenuButton(new Rect(contentX, buttonY, buttonW, buttonH), "Return To MainMenu"))
+            ReturnToMainMenu();
+
+        GUIStyle hintStyle = new GUIStyle(GUI.skin.label);
+        hintStyle.fontSize = Mathf.RoundToInt(14 * s);
+        hintStyle.alignment = TextAnchor.MiddleCenter;
+        hintStyle.normal.textColor = Color.white;
+        GUI.Label(new Rect(px, py + panelH - 30f * s, panelW, 24f * s), "Press ESC to Resume", hintStyle);
     }
 
     void DrawCenterMessage(string title, Color color, string sub)
     {
+        float s = UiScale;
         GUIStyle bigStyle = new GUIStyle(GUI.skin.label);
-        bigStyle.fontSize = 48;
+        bigStyle.fontSize = Mathf.RoundToInt(48 * s);
         bigStyle.alignment = TextAnchor.MiddleCenter;
         bigStyle.normal.textColor = color;
-        GUI.Label(new Rect(Screen.width / 2f - 300, Screen.height / 2f - 80, 600, 100), title, bigStyle);
+        GUI.Label(new Rect(Screen.width / 2f - 300 * s, Screen.height / 2f - 80 * s, 600 * s, 100 * s), title, bigStyle);
 
         GUIStyle subStyle = new GUIStyle(bigStyle);
-        subStyle.fontSize = 24;
+        subStyle.fontSize = Mathf.RoundToInt(24 * s);
         subStyle.normal.textColor = Color.white;
-        GUI.Label(new Rect(Screen.width / 2f - 300, Screen.height / 2f + 20, 600, 40), sub, subStyle);
+        GUI.Label(new Rect(Screen.width / 2f - 300 * s, Screen.height / 2f + 20 * s, 600 * s, 40 * s), sub, subStyle);
     }
 }

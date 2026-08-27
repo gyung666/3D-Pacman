@@ -1485,6 +1485,8 @@ GameObject:
   - component: {fileID: 284942144}
   - component: {fileID: 284942143}
   - component: {fileID: 284942142}
+  - component: {fileID: 284942145}
+  - component: {fileID: 284942146}
   m_Layer: 0
   m_Name: HowToPlayPanel
   m_TagString: Untagged
@@ -1551,6 +1553,44 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!114 &284942145
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 284942141}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 59f8146938fff824cb5fd77236b75775, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.VerticalLayoutGroup
+  m_Padding:
+    m_Left: 130
+    m_Right: 130
+    m_Top: 65
+    m_Bottom: 40
+  m_ChildAlignment: 1
+  m_Spacing: 45
+  m_ChildForceExpandWidth: 0
+  m_ChildForceExpandHeight: 0
+  m_ChildControlWidth: 1
+  m_ChildControlHeight: 0
+  m_ChildScaleWidth: 0
+  m_ChildScaleHeight: 0
+  m_ReverseArrangement: 0
+--- !u!225 &284942146
+CanvasGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 284942141}
+  m_Enabled: 1
+  m_Alpha: 1
+  m_Interactable: 1
+  m_BlocksRaycasts: 1
+  m_IgnoreParentGroups: 0
 --- !u!1 &304186506
 GameObject:
   m_ObjectHideFlags: 0
@@ -3622,6 +3662,8 @@ GameObject:
   - component: {fileID: 744906440}
   - component: {fileID: 744906442}
   - component: {fileID: 744906441}
+  - component: {fileID: 744906443}
+  - component: {fileID: 744906444}
   m_Layer: 0
   m_Name: InstructionsText
   m_TagString: Untagged
@@ -3645,8 +3687,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0, y: 0}
   m_AnchorMax: {x: 1, y: 1}
-  m_AnchoredPosition: {x: 0, y: 50}
-  m_SizeDelta: {x: -260, y: -250}
+  m_AnchoredPosition: {x: 0, y: 55}
+  m_SizeDelta: {x: -260, y: -240}
   m_Pivot: {x: 0.5, y: 0.5}
 --- !u!114 &744906441
 MonoBehaviour:
@@ -3670,7 +3712,7 @@ MonoBehaviour:
       m_Calls: []
   m_FontData:
     m_Font: {fileID: 10102, guid: 0000000000000000e000000000000000, type: 0}
-    m_FontSize: 24
+    m_FontSize: 21
     m_FontStyle: 0
     m_BestFit: 0
     m_MinSize: 10
@@ -3680,7 +3722,7 @@ MonoBehaviour:
     m_RichText: 1
     m_HorizontalOverflow: 0
     m_VerticalOverflow: 1
-    m_LineSpacing: 1.1
+    m_LineSpacing: 1
   m_Text: 'HOW TO PLAY
 
 
@@ -3695,29 +3737,29 @@ MonoBehaviour:
 
     F  -  Switch Camera View
 
-    Esc  -  Toggle Cursor
-    Lock
+    Esc  -  Open Settings
+    (sensitivity, restart, main menu)
 
 
     GOAL
 
-    Eat all the pellets scattered around the maze to clear the
-    stage.
+    Eat all the pellets scattered
+    around the maze to clear the stage.
 
-    Yellow power pellets scare the ghosts away for a short time.
+    Yellow power pellets scare the ghosts
+    away for a short time.
 
-    Green
-    pellets refill your stamina.
-
-
-    Beware - some ghosts drop from the ceiling,
-    and one can pass
-
-    straight through walls while it chases you!
+    Green pellets refill your stamina.
 
 
-    Good
-    luck!'
+    Beware -
+    some ghosts drop from the ceiling, and one can pass
+
+    straight through walls
+    while it chases you!
+
+
+    Good luck!'
 --- !u!222 &744906442
 CanvasRenderer:
   m_ObjectHideFlags: 0
@@ -3726,6 +3768,40 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 744906439}
   m_CullTransparentMesh: 1
+--- !u!114 &744906443
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 744906439}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3245ec927659c4140ac4f8d17403cc18, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.ContentSizeFitter
+  m_HorizontalFit: 0
+  m_VerticalFit: 2
+--- !u!114 &744906444
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 744906439}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 306cc8c2b49d7114eaa3623786fc2126, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.LayoutElement
+  m_IgnoreLayout: 0
+  m_MinWidth: -1
+  m_MinHeight: -1
+  m_PreferredWidth: -1
+  m_PreferredHeight: -1
+  m_FlexibleWidth: 1
+  m_FlexibleHeight: -1
+  m_LayoutPriority: 1
 --- !u!1 &777917942
 GameObject:
   m_ObjectHideFlags: 0
@@ -3785,7 +3861,7 @@ MonoBehaviour:
       m_Calls: []
   m_FontData:
     m_Font: {fileID: 10102, guid: 0000000000000000e000000000000000, type: 0}
-    m_FontSize: 28
+    m_FontSize: 24
     m_FontStyle: 1
     m_BestFit: 0
     m_MinSize: 10
@@ -5292,6 +5368,9 @@ MonoBehaviour:
   gravity: -20
   playerCamera: {fileID: 0}
   bodyRenderer: {fileID: 2013133499}
+  maxMouseDeltaPerAxis: 100
+  staminaAudioSource: {fileID: 0}
+  staminaUseClip: {fileID: 0}
   eyeHeight: 1.05
   thirdPersonDistance: 3.6
   thirdPersonHeight: 0.5
@@ -5300,6 +5379,8 @@ MonoBehaviour:
   cameraCollisionRadius: 0.3
   thirdPersonTurnSpeed: 540
   viewMode: 0
+  firstPersonHeadLampRange: 4.5
+  thirdPersonHeadLampRange: 8
 --- !u!143 &944188143
 CharacterController:
   m_ObjectHideFlags: 0
@@ -8172,6 +8253,11 @@ MonoBehaviour:
   - {fileID: 670865387}
   scaredModelInstance: {fileID: 171010268}
   modelIndex: 0
+  sirenSource: {fileID: 0}
+  sirenClipsByColor: []
+  cowardRunClip: {fileID: 0}
+  cowardRunLoopClip: {fileID: 0}
+  cowardEatClip: {fileID: 0}
 --- !u!23 &1582315527
 MeshRenderer:
   m_ObjectHideFlags: 0
@@ -9287,6 +9373,7 @@ GameObject:
   - component: {fileID: 1813601701}
   - component: {fileID: 1813601700}
   - component: {fileID: 1813601699}
+  - component: {fileID: 1813601702}
   m_Layer: 0
   m_Name: BackButton
   m_TagString: Untagged
@@ -9311,8 +9398,8 @@ RectTransform:
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 0}
   m_AnchorMax: {x: 0.5, y: 0}
-  m_AnchoredPosition: {x: 0, y: 45}
-  m_SizeDelta: {x: 260, y: 60}
+  m_AnchoredPosition: {x: 0, y: 55}
+  m_SizeDelta: {x: 230, y: 50}
   m_Pivot: {x: 0.5, y: 0}
 --- !u!114 &1813601699
 MonoBehaviour:
@@ -9408,6 +9495,26 @@ CanvasRenderer:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1813601697}
   m_CullTransparentMesh: 1
+--- !u!114 &1813601702
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1813601697}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 306cc8c2b49d7114eaa3623786fc2126, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: UnityEngine.UI::UnityEngine.UI.LayoutElement
+  m_IgnoreLayout: 0
+  m_MinWidth: -1
+  m_MinHeight: -1
+  m_PreferredWidth: 230
+  m_PreferredHeight: 50
+  m_FlexibleWidth: 0
+  m_FlexibleHeight: 0
+  m_LayoutPriority: 1
 --- !u!1 &1815725946
 GameObject:
   m_ObjectHideFlags: 0

@@ -78,7 +78,7 @@ MonoBehaviour:
   staminaDrainPerSec: 28
   staminaRegenPerSec: 7
   staminaSprintReadyFraction: 0.15
-  mouseSensitivity: 0.15
+  mouseSensitivity: 0.075
   gravity: -20
   playerCamera: {fileID: 0}
   bodyRenderer: {fileID: 2019022384194257463}
