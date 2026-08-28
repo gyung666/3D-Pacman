@@ -31,6 +31,7 @@ public class LevelBuilder : MonoBehaviour
     // copied onto the fresh GameManager/AudioSource each time.
     [Header("GameManager one-shot SFX (survives GameManager's destroy+recreate cycle - see EnsureGameManager)")]
     public AudioClip stageClearClip;
+    public AudioClip stageClearNextClip;
     public AudioClip playerDeathClip;
     public AudioClip restartClip;
     public AudioClip mainMenuButtonClip;
@@ -812,6 +813,7 @@ public class LevelBuilder : MonoBehaviour
         gm.sfxSource = gmObj.AddComponent<AudioSource>();
         gm.sfxSource.playOnAwake = false;
         gm.stageClearClip = stageClearClip;
+        gm.stageClearNextClip = stageClearNextClip;
         gm.playerDeathClip = playerDeathClip;
         gm.restartClip = restartClip;
         gm.mainMenuButtonClip = mainMenuButtonClip;

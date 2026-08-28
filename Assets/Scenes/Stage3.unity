@@ -161,6 +161,7 @@ MonoBehaviour:
   phantomGhostStartStage: 3
   ghostSpawnMinDistanceFromPlayer: 6
   stageClearClip: {fileID: 8300000, guid: 9b12732c54e33544fa615e35b11afb00, type: 3}
+  stageClearNextClip: {fileID: 8300000, guid: a420ef283ef350a4e9ae7272a215bedb, type: 3}
   playerDeathClip: {fileID: 8300000, guid: 7126a7c54d70bcb478a5329f414cf6ed, type: 3}
   restartClip: {fileID: 8300000, guid: 87e1c9efb0898ee4ca27b9a41c62be5f, type: 3}
   mainMenuButtonClip: {fileID: 8300000, guid: cddd5ca2f81b5744691081b209962f68, type: 3}
@@ -861,6 +862,7 @@ MonoBehaviour:
   gravity: -20
   playerCamera: {fileID: 330585545}
   bodyRenderer: {fileID: 0}
+  maxMouseDeltaPerAxis: 100
   staminaAudioSource: {fileID: 0}
   staminaUseClip: {fileID: 0}
   eyeHeight: 1.05
@@ -954,6 +956,7 @@ MonoBehaviour:
   mainMenuSceneName: MainMenu
   sfxSource: {fileID: 1890154274}
   stageClearClip: {fileID: 8300000, guid: 9b12732c54e33544fa615e35b11afb00, type: 3}
+  stageClearNextClip: {fileID: 0}
   playerDeathClip: {fileID: 8300000, guid: 7126a7c54d70bcb478a5329f414cf6ed, type: 3}
   restartClip: {fileID: 8300000, guid: 87e1c9efb0898ee4ca27b9a41c62be5f, type: 3}
   mainMenuButtonClip: {fileID: 0}
@@ -963,6 +966,8 @@ MonoBehaviour:
   minimapSize: 150
   minimapRadius: 14
   minimapRefreshInterval: 0.4
+  settingsOpen: 0
+  minimapEdgePingInset: 6
 --- !u!4 &1890154273
 Transform:
   m_ObjectHideFlags: 0

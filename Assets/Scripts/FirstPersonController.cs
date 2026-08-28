@@ -19,6 +19,19 @@ public class FirstPersonController : MonoBehaviour
     public float staminaSprintReadyFraction = 0.15f;
 
     public float mouseSensitivity = 0.075f;
+    // Settings-panel changes should stick across an R-restart (which destroys and re-Instantiates
+    // this whole component from the Player prefab's default), not just for the life you set it on -
+    // static, so it survives that reload the same way GameManager.pendingRestartStage does, but
+    // still resets to the Inspector default on a fresh Editor Play session or app launch.
+    static bool hasSavedMouseSensitivity;
+    static float savedMouseSensitivity;
+
+    public void SetMouseSensitivity(float value)
+    {
+        mouseSensitivity = value;
+        savedMouseSensitivity = value;
+        hasSavedMouseSensitivity = true;
+    }
     public float gravity = -20f;
     public Camera playerCamera;
     public Renderer bodyRenderer;
@@ -103,6 +116,8 @@ public class FirstPersonController : MonoBehaviour
 
     void Awake()
     {
+        if (hasSavedMouseSensitivity) mouseSensitivity = savedMouseSensitivity;
+
         controller = GetComponent<CharacterController>();
         stamina = staminaMax;
 

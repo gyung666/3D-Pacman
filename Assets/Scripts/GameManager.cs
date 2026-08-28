@@ -46,6 +46,13 @@ public class GameManager : MonoBehaviour
     [Header("Audio (one-shots; looping ambience lives on AudioCrossfader)")]
     public AudioSource sfxSource;
     public AudioClip stageClearClip;
+    // "Stage Clear.wav" was originally one 8s file with the "cleared!" chime up front, a ~4s gap,
+    // then a "next stage ready" chime at the end - meant to span the whole stageClearDelay, but
+    // playing it as a single PlayOneShot means the second chime always lands ~6.3s after clearing
+    // regardless of how long the transition actually takes, not in sync with the next stage
+    // actually spawning. Split into two clips (see Assets/Audio/Stage Clear Start.wav / Stage Clear
+    // Next.wav) so each half can be fired at the moment it actually corresponds to.
+    public AudioClip stageClearNextClip;
     public AudioClip playerDeathClip;
     public AudioClip restartClip;
     // Same clip as MainMenuUI's Play button ("UI Button Input.wav"), not restartClip - the "Return To
@@ -132,6 +139,7 @@ public class GameManager : MonoBehaviour
                 stage++;
                 collectedPellets = 0;
                 State = GameState.Playing;
+                if (sfxSource != null && stageClearNextClip != null) sfxSource.PlayOneShot(stageClearNextClip);
                 OnStageAdvance?.Invoke();
             }
         }
@@ -226,12 +234,18 @@ public class GameManager : MonoBehaviour
         minimapCircleTexture.Apply();
     }
 
+    // How far inside the ring's own edge an off-range pellet's ping dot sits, so it reads as "on
+    // the rim" without being clipped by the ring texture's own soft edge-fade (see
+    // BuildMinimapCircleTexture's edgeFade).
+    public float minimapEdgePingInset = 6f;
+
     // Egocentric radar, not a top-down map: the player's dot never moves from dead center and never
     // rotates, and every pellet within minimapRadius is plotted relative to the player then rotated
     // by -yaw so "ahead" is always "up" on screen - the world spins/slides under the fixed player dot
-    // as you turn or move, exactly like the reference video. Only pellets within minimapRadius are
-    // even considered, so (together with never revealing wall layout) you can never see more of the
-    // maze's shape than a small look-around's worth at a time.
+    // as you turn or move, exactly like the reference video. Pellets beyond minimapRadius don't get
+    // skipped outright any more - they're pinned to the ring's rim in their true direction (just like
+    // an off-screen radar ping), so "which way are the last few pellets" is always answerable without
+    // ever revealing exactly how far away they are or what's between here and there.
     void DrawMinimap()
     {
         if (minimapPlayer == null) return;
@@ -240,7 +254,8 @@ public class GameManager : MonoBehaviour
         float s = UiScale;
         Rect mapRect = new Rect(20f * s, 20f * s, minimapSize * s, minimapSize * s);
         Vector2 center = new Vector2(mapRect.x + mapRect.width * 0.5f, mapRect.y + mapRect.height * 0.5f);
-        float pixelsPerUnit = (mapRect.width * 0.5f) / minimapRadius;
+        float mapRadiusPixels = mapRect.width * 0.5f;
+        float pixelsPerUnit = mapRadiusPixels / minimapRadius;
 
         GUI.color = Color.white;
         GUI.DrawTexture(mapRect, minimapCircleTexture);
@@ -250,19 +265,37 @@ public class GameManager : MonoBehaviour
         float cos = Mathf.Cos(yawRad);
         float sin = Mathf.Sin(yawRad);
 
-        GUI.color = new Color(1f, 1f, 1f, 0.9f);
         foreach (Vector3 pos in minimapPellets)
         {
             Vector3 delta = pos - minimapPlayer.position;
             float dx = delta.x, dz = delta.z;
-            if (dx * dx + dz * dz > minimapRadius * minimapRadius) continue;
 
             // World delta -> player-local space (localX = right, localZ = forward), i.e. the inverse
             // of the player's own yaw rotation, then forward maps to "up" on screen (-Y).
             float localX = dx * cos - dz * sin;
             float localZ = dx * sin + dz * cos;
-            Vector2 p = center + new Vector2(localX, -localZ) * pixelsPerUnit;
-            GUI.DrawTexture(new Rect(p.x - 1.5f * s, p.y - 1.5f * s, 3f * s, 3f * s), Texture2D.whiteTexture);
+            float dist = Mathf.Sqrt(localX * localX + localZ * localZ);
+
+            Vector2 offsetPixels;
+            float dotRadius;
+            if (dist <= minimapRadius)
+            {
+                offsetPixels = new Vector2(localX, -localZ) * pixelsPerUnit;
+                dotRadius = 1.5f * s;
+                GUI.color = new Color(1f, 1f, 1f, 0.9f);
+            }
+            else
+            {
+                // Same direction, just clamped onto the rim instead of the true (hidden) distance -
+                // a ping, not a position fix.
+                Vector2 dir = dist > 0.0001f ? new Vector2(localX, -localZ) / dist : Vector2.up;
+                offsetPixels = dir * (mapRadiusPixels - minimapEdgePingInset * s);
+                dotRadius = 1.2f * s;
+                GUI.color = new Color(1f, 1f, 1f, 0.65f);
+            }
+
+            Vector2 p = center + offsetPixels;
+            GUI.DrawTexture(new Rect(p.x - dotRadius, p.y - dotRadius, dotRadius * 2f, dotRadius * 2f), Texture2D.whiteTexture);
         }
         GUI.color = Color.white;
 
@@ -499,9 +532,9 @@ public class GameManager : MonoBehaviour
             float sliderY = py + 90f * s;
             GUI.Label(new Rect(contentX, sliderY, contentW, 26f * s),
                 "Mouse Sensitivity: " + fpc.mouseSensitivity.ToString("F3"), labelStyle);
-            fpc.mouseSensitivity = GUI.HorizontalSlider(
+            fpc.SetMouseSensitivity(GUI.HorizontalSlider(
                 new Rect(contentX, sliderY + 32f * s, contentW, 20f * s),
-                fpc.mouseSensitivity, 0.02f, 0.3f);
+                fpc.mouseSensitivity, 0.02f, 0.3f));
         }
 
         float buttonW = contentW;
