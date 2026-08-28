@@ -155,7 +155,9 @@ public class GameManager : MonoBehaviour
 
         // Settings only opens mid-run - the Lost screen already has its own Restart/Main Menu
         // buttons, and StageClear is a brief non-interactive transition.
-        if (kb.escapeKey.wasPressedThisFrame && State == GameState.Playing)
+        // Tab, not Esc - Esc exits browser fullscreen in the WebGL build, which made the settings
+        // panel unreachable/annoying to open there (see PROJECT_NOTES.md).
+        if (kb.tabKey.wasPressedThisFrame && State == GameState.Playing)
         {
             SetSettingsOpen(!settingsOpen);
         }
@@ -389,6 +391,9 @@ public class GameManager : MonoBehaviour
         right.fontSize = Mathf.RoundToInt(22 * s);
         right.alignment = TextAnchor.UpperRight;
         right.normal.textColor = Color.white;
+        // Bold to match every other piece of HUD/menu chrome (SETTINGS, YOU DIED, STAGE CLEAR!,
+        // the stamina label) - this and the stamina label used to be the only plain-weight text.
+        right.fontStyle = FontStyle.Bold;
 
         int remaining = Mathf.Max(0, totalPellets - collectedPellets);
         GUI.Label(new Rect(Screen.width - 320 * s, 20 * s, 300 * s, 30 * s), "Remaining: " + remaining, right);
@@ -409,7 +414,10 @@ public class GameManager : MonoBehaviour
 
         if (State == GameState.StageClear)
         {
-            string sub = stage >= finalStage ? "엔딩 준비 중..." : "다음 스테이지 준비 중...";
+            // English, like every other IMGUI string here (see DrawSettingsPanel's comment) - this
+            // used to be Korean and got visibly clipped/mangled specifically in the WebGL build,
+            // where the legacy IMGUI built-in font falls back to tofu for Hangul it doesn't cover.
+            string sub = stage >= finalStage ? "Preparing ending..." : "Preparing next stage...";
             DrawCenterMessage("STAGE " + stage + " CLEAR!", Color.yellow, sub);
         }
         else if (State == GameState.Lost)
@@ -489,7 +497,7 @@ public class GameManager : MonoBehaviour
         return GUI.Button(r, label, style);
     }
 
-    // Mid-run pause/options screen - opened and closed via Esc (see SetSettingsOpen). All text is
+    // Mid-run pause/options screen - opened and closed via Tab (see SetSettingsOpen). All text is
     // in English on purpose (matches the rest of the game's UI/HowToPlay screen).
     void DrawSettingsPanel()
     {
@@ -564,7 +572,7 @@ public class GameManager : MonoBehaviour
         hintStyle.fontSize = Mathf.RoundToInt(14 * s);
         hintStyle.alignment = TextAnchor.MiddleCenter;
         hintStyle.normal.textColor = Color.white;
-        GUI.Label(new Rect(px, py + panelH - 30f * s, panelW, 24f * s), "Press ESC to Resume", hintStyle);
+        GUI.Label(new Rect(px, py + panelH - 30f * s, panelW, 24f * s), "Press TAB to Resume", hintStyle);
     }
 
     void DrawCenterMessage(string title, Color color, string sub)
@@ -574,11 +582,32 @@ public class GameManager : MonoBehaviour
         bigStyle.fontSize = Mathf.RoundToInt(48 * s);
         bigStyle.alignment = TextAnchor.MiddleCenter;
         bigStyle.normal.textColor = color;
-        GUI.Label(new Rect(Screen.width / 2f - 300 * s, Screen.height / 2f - 80 * s, 600 * s, 100 * s), title, bigStyle);
+        DrawOutlinedLabel(new Rect(Screen.width / 2f - 300 * s, Screen.height / 2f - 80 * s, 600 * s, 100 * s), title, bigStyle);
 
         GUIStyle subStyle = new GUIStyle(bigStyle);
         subStyle.fontSize = Mathf.RoundToInt(24 * s);
         subStyle.normal.textColor = Color.white;
-        GUI.Label(new Rect(Screen.width / 2f - 300 * s, Screen.height / 2f + 20 * s, 600 * s, 40 * s), sub, subStyle);
+        DrawOutlinedLabel(new Rect(Screen.width / 2f - 300 * s, Screen.height / 2f + 20 * s, 600 * s, 40 * s), sub, subStyle);
+    }
+
+    // This text draws directly over the live (frozen) 3D scene with no dimming backdrop behind it
+    // (unlike DrawSettingsPanel, which dims first) - a bright ghost/wall right behind the player at
+    // the moment of death can wash out plain white/light-colored text entirely. A black outline
+    // guarantees contrast against any background color instead of just picking a color that's
+    // "usually" safe.
+    void DrawOutlinedLabel(Rect rect, string text, GUIStyle style)
+    {
+        GUIStyle shadow = new GUIStyle(style);
+        shadow.normal.textColor = new Color(0f, 0f, 0f, 0.9f);
+        float o = Mathf.Max(1f, 2f * UiScale);
+        GUI.Label(new Rect(rect.x - o, rect.y - o, rect.width, rect.height), text, shadow);
+        GUI.Label(new Rect(rect.x + o, rect.y - o, rect.width, rect.height), text, shadow);
+        GUI.Label(new Rect(rect.x - o, rect.y + o, rect.width, rect.height), text, shadow);
+        GUI.Label(new Rect(rect.x + o, rect.y + o, rect.width, rect.height), text, shadow);
+        GUI.Label(new Rect(rect.x - o, rect.y, rect.width, rect.height), text, shadow);
+        GUI.Label(new Rect(rect.x + o, rect.y, rect.width, rect.height), text, shadow);
+        GUI.Label(new Rect(rect.x, rect.y - o, rect.width, rect.height), text, shadow);
+        GUI.Label(new Rect(rect.x, rect.y + o, rect.width, rect.height), text, shadow);
+        GUI.Label(rect, text, style);
     }
 }

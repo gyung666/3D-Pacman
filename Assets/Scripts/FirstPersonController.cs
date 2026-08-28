@@ -364,6 +364,9 @@ void LateUpdate()
         GUIStyle labelStyle = new GUIStyle(GUI.skin.label);
         labelStyle.fontSize = Mathf.RoundToInt(14 * s);
         labelStyle.normal.textColor = Color.white;
+        // Bold to match GameManager's Remaining/Stage labels and the rest of the HUD/menu chrome
+        // (see GameManager.OnGUI's "right" style) - these two used to be the only plain-weight text.
+        labelStyle.fontStyle = FontStyle.Bold;
         GUI.Label(new Rect(x, y - 20f * s, barWidth, 20f * s), "Stamina (Shift to run)", labelStyle);
 
         GUI.Box(new Rect(x, y, barWidth, barHeight), GUIContent.none);
