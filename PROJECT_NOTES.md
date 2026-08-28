@@ -4,9 +4,7 @@
 
 ## 🔖 다음 세션 시작 체크리스트 (2026-08-28 세션 끝, 이 항목을 가장 먼저 읽을 것)
 
-**가장 중요 1 — 이번 세션 변경분이 아직 git commit도 안 된 상태**: 아래 "오늘 한 일" 전부가 **로컬 워킹 디렉토리에만 있고 커밋조차 안 됐음**(사용자가 매번 "커밋할까요?"에 아직 답 안 함). 다음 세션 시작하면 `git status`부터 확인하고, 사용자에게 커밋 여부를 먼저 물어볼 것. 커밋 대상 파일: `Assets/Audio/Stage Clear.wav`(수정), `Assets/Audio/Stage Clear Next.wav`(신규), `Assets/Scenes/MainMenu.unity`, `Assets/Scenes/Stage.unity`~`Stage5.unity`, `Assets/Scripts/FirstPersonController.cs`, `Assets/Scripts/GameManager.cs`, `Assets/Scripts/LevelBuilder.cs`, `Assets/Textures/VarcoNeon/FloorHex.png`(+.meta), `PROJECT_NOTES.md`. (`Assets/_Recovery/`, `pacman_sfx_reference.mp4`는 사용자가 이미 "제외"로 확정한 것들이니 계속 커밋에서 빼야 함.)
-
-**가장 중요 2 — 커밋 이후에도 재빌드 안 하면 소용없음**: 커밋/푸시를 하더라도 그건 GitHub에 올라갈 뿐, **itch.io에 올라간 실제 웹 빌드는 여전히 훨씬 예전 버전**임. Unity에서 File → Build Profiles → Build로 재빌드(사람이 직접 누르는 증분 빌드 권장 — 자동화 빌드는 40분 넘게 걸린 전례 있음) → zip 압축(Python zipfile로, PowerShell Compress-Archive는 경로 깨짐 전례 있음) → itch.io Edit game → Uploads에서 기존 zip 교체 → **"This file will be played in the browser" 체크 다시 켜기(매번 초기화됨)** → Save.
+**가장 중요 — 커밋/푸시는 됐지만 재빌드 안 하면 소용없음**: 오늘 작업분은 전부 커밋 후 GitHub에 푸시 완료(`fc20595`, `_Recovery`/참고 영상은 이번에도 제외). 하지만 이건 GitHub에 올라간 것뿐, **itch.io에 올라간 실제 웹 빌드는 여전히 훨씬 예전 버전**임. Unity에서 File → Build Profiles → Build로 재빌드(사람이 직접 누르는 증분 빌드 권장 — 자동화 빌드는 40분 넘게 걸린 전례 있음) → zip 압축(Python zipfile로, PowerShell Compress-Archive는 경로 깨짐 전례 있음) → itch.io Edit game → Uploads에서 기존 zip 교체 → **"This file will be played in the browser" 체크 다시 켜기(매번 초기화됨)** → Save.
 
 **itch.io 계정/페이지**: `dangmu.itch.io/3d-pacman`, 아직 **Unlisted + Draft** 상태(사용자가 준비되면 직접 풀기로 함, 먼저 나서서 Public 전환하지 말 것).
 
