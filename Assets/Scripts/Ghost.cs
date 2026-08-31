@@ -23,7 +23,7 @@ public class Ghost : MonoBehaviour
     public float catchGraceDuration = 0.4f;
     float catchGraceTimer;
     // Berserk only kicks in from this stage onward (see maxBerserkSpeedBoost below).
-    public int berserkStartStage = 2;
+    public int berserkStartStage = 4;
     // Smoothing time for the close-quarters direct chase below — gives the ghost a bit of turning
     // inertia instead of a zero-turn-radius homing lock, so a well-timed sidestep in a dead end can
     // actually create a gap to slip through instead of the ghost re-aiming perfectly every frame.
@@ -52,7 +52,7 @@ public class Ghost : MonoBehaviour
     // As the player clears out pellets, ghosts get faster — up to this much extra speed
     // (as a fraction of moveSpeed) once every pellet is gone. Kept low enough that a fully
     // charged sprint can still outrun a berserk ghost.
-    public float maxBerserkSpeedBoost = 0.5f;
+    public float maxBerserkSpeedBoost = 0.25f;
 
     // Ghosts closer together than this (horizontal distance) get gently pushed apart. Applied as a
     // cosmetic nudge AFTER the chase/path movement above, never by blocking or delaying it — an

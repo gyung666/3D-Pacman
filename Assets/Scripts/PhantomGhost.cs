@@ -13,8 +13,8 @@ public class PhantomGhost : MonoBehaviour
     public float fleeSpeedMultiplier = 0.85f;
     // Mirrors Ghost.berserkStartStage/maxBerserkSpeedBoost - kept as its own copy rather than a
     // shared constant since PhantomGhost intentionally doesn't share any other tuning with Ghost.
-    public int berserkStartStage = 2;
-    public float maxBerserkSpeedBoost = 0.5f;
+    public int berserkStartStage = 4;
+    public float maxBerserkSpeedBoost = 0.25f;
     public float catchRadius = 0.9f;
     // Same purpose as Ghost.catchGraceDuration: a spawn that lands with ~0 distance to the player
     // (or a player that walks into a spawn point) gets a moment to react instead of an instant catch.

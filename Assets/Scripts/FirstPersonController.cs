@@ -10,7 +10,7 @@ public class FirstPersonController : MonoBehaviour
     public float sprintSpeed = 6.5f;
     public float staminaMax = 130f;
     public float staminaDrainPerSec = 28f;
-    public float staminaRegenPerSec = 7f;
+    public float staminaRegenPerSec = 10f;
     // After stamina fully empties, sprint is locked out until it regens back to this fraction —
     // without this, stamina ticking up even slightly while Shift is held re-enabled sprint for a
     // single frame at a time, which averaged out to a speed boost that never really went away.

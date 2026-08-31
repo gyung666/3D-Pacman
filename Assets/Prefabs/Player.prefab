@@ -76,7 +76,7 @@ MonoBehaviour:
   sprintSpeed: 6.5
   staminaMax: 130
   staminaDrainPerSec: 28
-  staminaRegenPerSec: 7
+  staminaRegenPerSec: 10
   staminaSprintReadyFraction: 0.15
   mouseSensitivity: 0.075
   gravity: -20

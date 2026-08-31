@@ -49,8 +49,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::PhantomGhost
   moveSpeed: 2
   fleeSpeedMultiplier: 0.85
-  berserkStartStage: 2
-  maxBerserkSpeedBoost: 0.5
+  berserkStartStage: 4
+  maxBerserkSpeedBoost: 0.25
   catchRadius: 0.9
   catchGraceDuration: 0.4
   turnSpeed: 540

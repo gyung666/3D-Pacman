@@ -5250,7 +5250,7 @@ MonoBehaviour:
   sprintSpeed: 6.5
   staminaMax: 130
   staminaDrainPerSec: 28
-  staminaRegenPerSec: 7
+  staminaRegenPerSec: 10
   staminaSprintReadyFraction: 0.15
   mouseSensitivity: 0.15
   gravity: -20
@@ -8128,7 +8128,7 @@ MonoBehaviour:
   fromCeiling: 0
   groundSpinSpeed: 900
   groundFootTargetY: 0
-  maxBerserkSpeedBoost: 0.5
+  maxBerserkSpeedBoost: 0.25
   separationRadius: 1.1
   separationStrength: 2.5
   bodyRenderer: {fileID: 1582315527}

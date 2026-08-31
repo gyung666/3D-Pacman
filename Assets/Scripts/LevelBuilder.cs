@@ -7,18 +7,20 @@ public class LevelBuilder : MonoBehaviour
     // Score-pellet target per stage. Map size is derived FROM this (see RoomsForOpenCellTarget) so
     // the maze is always roughly "full" of this many score pellets rather than the pellet count
     // being a leftover byproduct of a separately-tuned maze size.
-    public int[] pelletCountByStage = { 30, 50, 70, 90, 110 };
+    public int[] pelletCountByStage = { 20, 30, 40, 50, 60 };
     public float powerPelletRatio = 0.10f;
     public float staminaPelletRatio = 0.30f;
     public float cellSize = 4f;
     public float wallHeight = 3.5f;
 
-    public int baseGhostCount = 4; // stage 1; +1 ghost per stage after that
-    // First stage a ceiling ghost / phantom ghost appears, with a count of 1 - +1 more each stage
-    // after that. Phantom ghosts start later than ceiling ghosts on purpose: a ghost that ignores
-    // every wall is a much bigger threat per-unit than one more normal chaser.
-    public int ceilingGhostStartStage = 2;
-    public int phantomGhostStartStage = 3;
+    // Explicit per-stage headcounts, same convention as pelletCountByStage - maps shrank with the
+    // lower pellet targets, so a linear "+1 ghost every stage" formula was packing relatively more
+    // ghosts into relatively less maze than intended. Phantom ghosts start later than ceiling
+    // ghosts on purpose: a ghost that ignores every wall is a much bigger threat per-unit than one
+    // more normal chaser.
+    public int[] ghostCountByStage = { 4, 4, 4, 5, 6 };
+    public int[] ceilingGhostCountByStage = { 0, 1, 2, 2, 3 };
+    public int[] phantomGhostCountByStage = { 0, 0, 1, 1, 2 };
     // Cell-hop (BFS) distance a ghost spawn must be from the player's spawn cell to count as "safe" -
     // below this, ChooseGhostSpawns() won't place one there except as a last resort (see its comment).
     // Keeps a stage from ever opening with a ghost spawning right on top of, or immediately in front
@@ -270,9 +272,9 @@ public class LevelBuilder : MonoBehaviour
         int pelletTarget = pelletCountByStage[stageIndex - 1];
         int powerCount = Mathf.Max(1, Mathf.RoundToInt(pelletTarget * powerPelletRatio));
         int staminaCount = Mathf.Max(1, Mathf.RoundToInt(pelletTarget * staminaPelletRatio));
-        int ghostCount = baseGhostCount + (stageIndex - 1);
-        int ceilingCount = Mathf.Max(0, stageIndex - ceilingGhostStartStage + 1);
-        int phantomCount = Mathf.Max(0, stageIndex - phantomGhostStartStage + 1);
+        int ghostCount = ghostCountByStage[Mathf.Clamp(stageIndex, 1, ghostCountByStage.Length) - 1];
+        int ceilingCount = ceilingGhostCountByStage[Mathf.Clamp(stageIndex, 1, ceilingGhostCountByStage.Length) - 1];
+        int phantomCount = phantomGhostCountByStage[Mathf.Clamp(stageIndex, 1, phantomGhostCountByStage.Length) - 1];
 
         // Reserve one cell for the player spawn plus one per ghost/power/stamina spawn, then size
         // the maze so roughly `pelletTarget` cells are left over for score pellets.
@@ -285,7 +287,7 @@ public class LevelBuilder : MonoBehaviour
         ghostSpawnCells = ChooseGhostSpawns(ghostCount);
         powerPelletCells = ChoosePowerPelletCells(powerCount);
         staminaPelletCells = ChooseStaminaPelletCells(staminaCount);
-        SpawnPickups();
+        SpawnPickups(pelletTarget);
         SpawnGhosts();
         SpawnCeilingGhosts(ceilingCount);
         SpawnPhantomGhosts(phantomCount);
@@ -402,7 +404,7 @@ public class LevelBuilder : MonoBehaviour
             stack.Push(next);
         }
 
-        int extraOpenings = Mathf.Max(2, (roomCols * roomRows) / 12);
+        int extraOpenings = Mathf.Max(3, (roomCols * roomRows) / 5);
         for (int i = 0; i < extraOpenings; i++)
         {
             Vector2Int room = new Vector2Int(Random.Range(0, roomCols), Random.Range(0, roomRows));
@@ -410,6 +412,42 @@ public class LevelBuilder : MonoBehaviour
             Vector2Int n = room + dir;
             if (n.x < 0 || n.y < 0 || n.x >= roomCols || n.y >= roomRows) continue;
             CarveWallBetween(room, dir);
+        }
+
+        // Dead-end reduction: a pure recursive-backtracker maze is a spanning tree, so most rooms
+        // end up as dead ends (exactly one connection) - hitting one means backtracking the whole
+        // way you came. Punch one extra opening from most dead ends into a random neighbor, turning
+        // them into through-paths or short loops. A third are deliberately left alone so the maze
+        // still has some real dead ends instead of turning into an open grid.
+        // Classified from a snapshot taken BEFORE any of this pass's own edits: resolving one dead
+        // end can incidentally give a neighboring dead end a second connection too, so scanning and
+        // mutating in the same pass let earlier rooms silently "resolve" later ones without ever
+        // rolling their own odds - in practice that collapsed dead ends to near zero instead of ~66%.
+        List<(Vector2Int room, List<Vector2Int> closedDirs)> deadEnds = new List<(Vector2Int, List<Vector2Int>)>();
+        for (int rx = 0; rx < roomCols; rx++)
+        {
+            for (int ry = 0; ry < roomRows; ry++)
+            {
+                Vector2Int room = new Vector2Int(rx, ry);
+                List<Vector2Int> closedDirs = new List<Vector2Int>();
+                int openConnections = 0;
+                foreach (Vector2Int d in roomDirs)
+                {
+                    Vector2Int n = room + d;
+                    if (n.x < 0 || n.y < 0 || n.x >= roomCols || n.y >= roomRows) continue;
+                    if (isWall[rx * 2 + 1 + d.x, ry * 2 + 1 + d.y]) closedDirs.Add(d);
+                    else openConnections++;
+                }
+
+                if (openConnections == 1 && closedDirs.Count > 0) deadEnds.Add((room, closedDirs));
+            }
+        }
+
+        foreach (var (room, closedDirs) in deadEnds)
+        {
+            if (Random.value < 0.15f) continue; // leave a few dead ends as real dead ends
+            Vector2Int chosen = closedDirs[Random.Range(0, closedDirs.Count)];
+            CarveWallBetween(room, chosen);
         }
 
         ApplyMazeToStaticGrid();
@@ -664,12 +702,19 @@ public class LevelBuilder : MonoBehaviour
         cc.enabled = true;
     }
 
-    void SpawnPickups()
+    // Regular (score) pellets are capped at exactly pelletTarget instead of filling every leftover
+    // open cell - the maze's room grid is sized to the smallest one that CLEARS the target (see
+    // RoomsForOpenCellTarget), so it always has some surplus open cells, which used to all get a
+    // pellet and made the actual count consistently overshoot the per-stage target. The surplus
+    // cells are chosen for exclusion at RANDOM (via Shuffle) rather than however raster order
+    // happens to leave them, so leftover bare-floor tiles are scattered through the maze instead of
+    // always clustered in whichever corner the scan reaches last.
+    void SpawnPickups(int pelletTarget)
     {
         pickupsRoot = new GameObject("Pickups");
         pickupsRoot.transform.SetParent(transform);
 
-        int pelletCount = 0;
+        List<Vector2Int> pelletCells = new List<Vector2Int>();
 
         for (int x = 0; x < width; x++)
         {
@@ -706,20 +751,27 @@ public class LevelBuilder : MonoBehaviour
                 }
                 else
                 {
-                    GameObject p = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-                    p.name = "Pellet";
-                    p.transform.SetParent(pickupsRoot.transform);
-                    p.transform.position = pos + Vector3.up * 0.6f;
-                    p.transform.localScale = Vector3.one * 0.3f;
-                    p.GetComponent<Renderer>().sharedMaterial = pelletMaterial;
-                    p.GetComponent<Collider>().isTrigger = true;
-                    p.AddComponent<Pellet>().eatClip = pelletEatClip;
-                    pelletCount++;
+                    pelletCells.Add(cell);
                 }
             }
         }
 
-        pendingPelletCount = pelletCount;
+        Shuffle(pelletCells);
+        int spawnCount = Mathf.Min(pelletTarget, pelletCells.Count);
+        for (int i = 0; i < spawnCount; i++)
+        {
+            Vector3 pos = MazeGrid.CellToWorld(pelletCells[i].x, pelletCells[i].y);
+            GameObject p = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            p.name = "Pellet";
+            p.transform.SetParent(pickupsRoot.transform);
+            p.transform.position = pos + Vector3.up * 0.6f;
+            p.transform.localScale = Vector3.one * 0.3f;
+            p.GetComponent<Renderer>().sharedMaterial = pelletMaterial;
+            p.GetComponent<Collider>().isTrigger = true;
+            p.AddComponent<Pellet>().eatClip = pelletEatClip;
+        }
+
+        pendingPelletCount = spawnCount;
     }
 
     void SpawnGhosts()
