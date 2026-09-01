@@ -18,9 +18,9 @@
       "hash": "4ce7dd3cc54e37e2ed6dc59cb5a047f3dccb3f50"
     },
     "com.ncai.varco3d.bridge": {
-      "version": "file:C:/Users/KGA01/Downloads/VARCO3D-Bridge-for-Unity-v1.1.0/VARCO3D-Bridge-for-Unity",
+      "version": "file:com.ncai.varco3d.bridge",
       "depth": 0,
-      "source": "local",
+      "source": "embedded",
       "dependencies": {
         "com.unity.importer.usd": "1.0.0-pre.2"
       }
