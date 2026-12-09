@@ -1,17 +1,13 @@
 # 3D 팩맨 · 3D Pac-Man
 
-<img width="2206" height="1152" alt="01_mainmenu" src="https://github.com/user-attachments/assets/7d6f6fe8-73e1-4988-86a5-b03796bd24ea" />
+<img width="1103" height="576" alt="3D 팩맨 메인 메뉴" src="docs/portfolio/mainmenu_after.png" />
 
 **Unity(C#)로 만든 1인칭·3인칭 3D 팩맨.** 플레이할 때마다 미로가 새로 생성되고, 성격이 다른 유령들이 BFS 최단 경로로 추격합니다. WebGL로 빌드해 itch.io에 공개했습니다.
 
-**▶ 바로 플레이: https://dangmu.itch.io/3d-pacman**
+**▶ 바로 플레이: https://dangmu.itch.io/3d-pacman** · **▶ 1분 플레이 영상: https://github.com/gyung666/portfolio/blob/main/neo-pacman-play.mp4**
 
-<img width="1103" height="576" alt="02_gameplay_ghost" src="https://github.com/user-attachments/assets/729a295b-b76b-486f-a6c6-ece643ab4672" />
-<img width="1103" height="576" alt="04_powermode" src="https://github.com/user-attachments/assets/dad3fd40-266d-4c97-b68a-a6a82925b30e" />
-
-https://github.com/user-attachments/assets/a105d9fd-84b7-447f-80d4-55146a1ae90d
-
-https://github.com/user-attachments/assets/5082bc70-9cb7-4f2f-958b-bb05c580e89d
+<img width="1600" height="836" alt="3D 팩맨 플레이 — 미로를 지나 유령이 다가오는 장면" src="docs/README/gameplay-ghost.jpg" />
+<img width="1600" height="836" alt="파워 모드 — 유령을 쫓을 수 있는 상태" src="docs/README/power-mode.jpg" />
 
 ---
 
